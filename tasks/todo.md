@@ -1,0 +1,11 @@
+# rex-config migration (plan: ~/.claude/plans/curried-rolling-crescent.md)
+- [x] Install rex-app 1.0.1; verify kitty graphics + OSC 7501 live
+- [x] Scaffold repo; copy job-panel/pokemon libs + tests; Node shim for the Herdr API
+- [ ] init.lua + keys + settings script
+- [ ] Claude status hook (OSC 7501) + rex skill setup
+- [ ] task-worktree / worktree-prune scripts + Lua actions
+- [ ] job board TUI + notifier (launchd)
+- [ ] Pokémon strip + sprite migration
+- [ ] layout action, install.sh, verify.sh, README
+- [ ] secret scan, gh repo create --public, push
+- [ ] memory note update
