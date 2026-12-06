@@ -1,0 +1,105 @@
+#!/usr/bin/env node
+// Clean up task worktrees (Herdr's Cmd-Alt-K, for Rex).
+//
+//   worktree-prune list <folder>            JSON: { main, name, ghOk, trees: [{ path, branch, pr, dirty, selected, blocks }] }
+//   worktree-prune remove <folder> <path>…  close Rex panes running inside each worktree, `git worktree remove`
+//                                           it (never --force), and delete its branch only if its PR merged.
+//
+// Merged-and-clean worktrees come first and start selected. Dirty ones are never removed.
+import { execFileSync } from "node:child_process";
+
+const REX = process.env.REX_BIN ?? "rex";
+const sh = (cmd, args, cwd) => {
+  try {
+    return { ok: true, out: execFileSync(cmd, args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 32 << 20 }).trim() };
+  } catch (e) {
+    return { ok: false, out: String(e.stdout ?? "").trim(), err: String(e.stderr ?? e.message).trim() };
+  }
+};
+const json = (r) => { try { return r.ok ? JSON.parse(r.out) : null; } catch { return null; } };
+const inside = (p, root) => p === root || p.startsWith(root + "/");
+
+// Every terminal block in Rex with the folder its foreground program runs in.
+export function rexBlocks() {
+  const out = [];
+  for (const s of json(sh(REX, ["ls", "--json"]))?.sessions ?? []) {
+    for (const b of json(sh(REX, ["block", "ls", "-s", s.session_id, "--json"]))?.blocks ?? []) {
+      const p = json(sh(REX, ["block", "call", "-b", b.block_id, "process"]));
+      const cwd = p?.foreground?.cwd ?? p?.child?.cwd;
+      if (cwd) out.push({ session: s.label, block_id: b.block_id, cwd });
+    }
+  }
+  return out;
+}
+
+// Pure: parse `git worktree list --porcelain`, skipping the main checkout and bare entries.
+export function parseWorktrees(porcelain, main) {
+  const trees = [];
+  for (const block of porcelain.split("\n\n")) {
+    const lines = block.split("\n");
+    const path = lines.find((l) => l.startsWith("worktree "))?.slice(9);
+    if (!path || path === main || lines.includes("bare")) continue;
+    const branch = lines.find((l) => l.startsWith("branch "))?.slice(7).replace(/^refs\/heads\//, "") ?? null;
+    trees.push({ path, branch, prunable: lines.some((l) => l.startsWith("prunable")) });
+  }
+  return trees;
+}
+
+// Pure: attach PR state, dirtiness and Rex blocks; select merged-and-clean; sort selected first.
+export function annotate(trees, prList, dirtyOf, blocks) {
+  const prs = new Map();
+  for (const pr of [...prList].sort((a, b) => a.number - b.number)) prs.set(pr.headRefName, pr);
+  for (const t of trees) {
+    t.pr = t.branch ? prs.get(t.branch) ?? null : null;
+    t.dirty = t.prunable ? false : dirtyOf(t.path);
+    t.blocks = blocks.filter((b) => inside(b.cwd, t.path)).map((b) => b.block_id);
+    t.selected = !t.dirty && t.pr?.state === "MERGED";
+  }
+  return trees.sort((a, b) => Number(b.selected) - Number(a.selected) || a.path.localeCompare(b.path));
+}
+
+function load(folder) {
+  const common = sh("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], folder);
+  if (!common.ok) return null;
+  const main = common.out.endsWith("/.git") ? common.out.slice(0, -5) : common.out;
+  const trees = parseWorktrees(sh("git", ["worktree", "list", "--porcelain"], main).out, main);
+  const gh = sh("gh", ["pr", "list", "--state", "all", "--author", "@me", "--limit", "400", "--json", "number,state,headRefName"], main);
+  annotate(trees, json(gh) ?? [], (p) => sh("git", ["status", "--porcelain"], p).out !== "", rexBlocks());
+  return { main, name: main.split("/").pop(), ghOk: gh.ok, trees };
+}
+
+function remove(folder, paths) {
+  const repo = load(folder);
+  if (!repo) throw new Error(`Not in a git repository: ${folder}`);
+  const done = [], failed = [];
+  for (const path of paths) {
+    const t = repo.trees.find((x) => x.path === path);
+    if (!t) { failed.push(`${path}: not a worktree of ${repo.name}`); continue; }
+    if (t.dirty) { failed.push(`${path.split("/").pop()}: has uncommitted changes`); continue; }
+    if (t.blocks.length) sh(REX, ["block", "close", ...t.blocks]);
+    const rm = sh("git", ["worktree", "remove", t.path], repo.main);
+    if (!rm.ok) { failed.push(`${t.path.split("/").pop()}: ${rm.err.split("\n")[0]}`); continue; }
+    if (t.branch && t.pr?.state === "MERGED") sh("git", ["branch", "-D", t.branch], repo.main);
+    done.push(t.path.split("/").pop());
+  }
+  sh("git", ["worktree", "prune"], repo.main);
+  return { done, failed };
+}
+
+if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith("/worktree-prune")) {
+  const [cmd, folder, ...rest] = process.argv.slice(2);
+  try {
+    if (cmd === "list" && folder) console.log(JSON.stringify(load(folder)));
+    else if (cmd === "remove" && folder && rest.length) {
+      const r = remove(folder, rest);
+      console.log(JSON.stringify(r));
+      process.exit(r.failed.length ? 1 : 0);
+    } else {
+      console.error("usage: worktree-prune list <folder> | remove <folder> <path>…");
+      process.exit(2);
+    }
+  } catch (e) {
+    console.error(String(e.message ?? e));
+    process.exit(1);
+  }
+}

@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# Create a task worktree and open Claude Code in it, in Rex.
+#
+#   task-worktree plan   <folder> <task name>          print branch, path, base (or an error), exit 1 on error
+#   task-worktree create <folder> <session|tab> <task name> [first message] [session-id]
+#
+# Branch <prefix>/<slug> is created from the freshly fetched remote default branch in
+# ../<repo>-worktrees/<slug>. "session" opens it as a new Rex session (Herdr's new space,
+# one job); "tab" opens a tab in session-id (a worker in the job). Claude starts in it with
+# the optional first message.
+#
+# Per-repo overrides, read from git config in this order of namespaces: rex.*, herdr.*, cmux.*
+#   branchPrefix (default: $REX_BRANCH_PREFIX, else $USER), worktreeRoot, worktreeBase
+# Existing branches or paths are refused. Nothing is ever removed.
+# Creations in one repo run one at a time. Logs: ~/.local/state/rex-config/worktree/<slug>.log
+set -u
+REX="${REX_BIN:-rex}"
+
+die() { echo "$*" >&2; exit 1; }
+cfg() { # cfg KEY: first of rex./herdr./cmux. KEY in the main checkout's config
+  local ns
+  for ns in rex herdr cmux; do git -C "$main" config --get "$ns.$1" 2>/dev/null && return 0; done
+  return 1
+}
+slugify() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//' | cut -c1-64; }
+
+resolve() { # sets top common main name prefix root base remote branch path slug, or dies
+  local folder=$1 task=$2
+  top=$(git -C "$folder" rev-parse --show-toplevel 2>/dev/null) || die "Not in a git repository: $folder"
+  common=$(git -C "$folder" rev-parse --path-format=absolute --git-common-dir) || die "No git dir"
+  main=${common%/.git}
+  name=$(basename "$main" .git)
+  prefix=$(cfg branchPrefix || echo "${REX_BRANCH_PREFIX:-${USER:-me}}"); prefix=${prefix%/}
+  root=$(cfg worktreeRoot || true)
+  case "$root" in
+    "") root="$(dirname "$main")/$name-worktrees" ;;
+    "~/"*) root="$HOME/${root#\~/}" ;;
+    /*) ;;
+    *) root="$main/$root" ;;
+  esac
+  base=$(cfg worktreeBase || true)
+  local remotes r
+  remotes=$(git -C "$main" remote)
+  r=$(printf '%s\n' "$remotes" | grep -qx origin && echo origin || printf '%s\n' "$remotes" | head -1)
+  if [ -z "$base" ] && [ -n "$r" ]; then
+    base=$(git -C "$main" symbolic-ref --quiet --short "refs/remotes/$r/HEAD" 2>/dev/null || true)
+    for b in main master; do
+      [ -z "$base" ] && git -C "$main" show-ref --verify --quiet "refs/remotes/$r/$b" && base="$r/$b"
+    done
+  fi
+  base=${base:-HEAD}
+  remote=-
+  case "$base" in */*) printf '%s\n' "$remotes" | grep -qx "${base%%/*}" && remote=${base%%/*} ;; esac
+
+  slug=$(slugify "$task")
+  [ -n "$slug" ] || die "Type a task name."
+  branch=$slug; [ -n "$prefix" ] && branch="$prefix/$slug"
+  path="$root/$slug"
+  git -C "$main" check-ref-format --branch "$branch" >/dev/null 2>&1 || die "Not a valid branch name: $branch"
+  git -C "$main" show-ref --verify --quiet "refs/heads/$branch" && die "Branch already exists: $branch"
+  [ -e "$path" ] && die "Path already exists: ${path/#$HOME/~}"
+  return 0
+}
+
+notify_fail() {
+  osascript -e 'on run argv' -e 'display notification (item 1 of argv) with title (item 2 of argv)' -e 'end run' \
+    "$1" "Worktree $slug failed" >/dev/null 2>&1 || true
+}
+
+case "${1:-}" in
+  plan)
+    [ $# -ge 3 ] || die "usage: task-worktree plan <folder> <task name>"
+    resolve "$2" "$3"
+    printf 'branch=%s\npath=%s\nbase=%s\n' "$branch" "$path" "$base" ;;
+  create)
+    [ $# -ge 4 ] || die "usage: task-worktree create <folder> <session|tab> <task name> [message] [session-id]"
+    mode=$3 message=${5:-} session=${6:-}
+    resolve "$2" "$4"
+    log_dir="${XDG_STATE_HOME:-$HOME/.local/state}/rex-config/worktree"
+    mkdir -p "$log_dir"; log="$log_dir/$slug.log"
+    exec >"$log" 2>&1
+    echo "$(date '+%F %T') $mode $branch from $base -> $path"
+
+    lock="$common/rex-task-worktree.lock"; have_lock=0
+    trap '[ "$have_lock" = 1 ] && rmdir "$lock" 2>/dev/null' EXIT
+    fail() { echo "FAILED: $1"; notify_fail "$1 (log: $log)"; exit 1; }
+    tries=0
+    until mkdir "$lock" 2>/dev/null; do  # one creation per repo; a lock older than 10 min is stale
+      find "$lock" -maxdepth 0 -mmin +10 -exec rmdir {} \; 2>/dev/null
+      tries=$((tries + 1)); [ "$tries" -gt 600 ] && fail "timed out waiting for another worktree in this repo"
+      sleep 0.5
+    done
+    have_lock=1
+    if [ "$remote" != "-" ]; then
+      echo "fetching $base"
+      git -C "$top" fetch --quiet "$remote" "${base#"$remote"/}" || fail "could not fetch $base"
+    fi
+    mkdir -p "$(dirname "$path")" || fail "could not create $(dirname "$path")"
+    git -C "$top" worktree add --quiet -b "$branch" "$path" "$base" || fail "git worktree add failed"
+    rmdir "$lock" 2>/dev/null; have_lock=0
+
+    cmd=(claude); [ -n "$message" ] && cmd+=("$message")
+    if [ "$mode" = tab ] && [ -n "$session" ]; then
+      "$REX" window new -s "$session" "$slug" --cwd "$path" --interactive -- "${cmd[@]}" || fail "worktree created at $path, but opening the tab failed"
+    else
+      "$REX" new "$slug" --cwd "$path" --window "$slug" --interactive -- "${cmd[@]}" || fail "worktree created at $path, but opening the session failed"
+    fi
+    echo done ;;
+  *) die "usage: task-worktree plan|create ..." ;;
+esac
