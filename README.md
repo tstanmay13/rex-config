@@ -1,0 +1,106 @@
+# rex-config
+
+This repo is a config for [Rex](https://www.superlogical.com/rex), the terminal and multiplexer built on libghostty, set up as a workspace for running many coding agents at once. It ports my [Herdr app setup](https://github.com/tstanmay13/herdr-config) to Rex. That setup has four parts:
+- task worktrees opened with one key
+- an orchestrate job board
+- notifications when an agent needs you or is ready
+- a strip of walking Pokémon, one per agent
+
+Rex has no plugin system or custom panels. So the parts that were Herdr UI mods are now terminal programs that run in Rex splits, plus Rex Lua actions that prompt you in the command palette.
+
+## Install
+
+```sh
+git clone https://github.com/tstanmay13/rex-config ~/rex-config
+~/rex-config/install.sh
+```
+
+`install.sh` is safe to run again. It does five things:
+1. Installs Rex if it is missing (`brew install --cask rex-app`).
+2. Links `~/.config/rex` to `rex/`. Any existing config is moved to a backup first.
+3. Runs `rex skill setup` so Claude Code and Codex know how to drive Rex.
+4. Starts a launchd agent for the notifier.
+5. Imports Pokémon sprites and XP from Herdr, if Herdr data is present.
+
+Then, in Rex, open the palette with **Cmd-Shift-P** and run **Apply Herdr Look**. It sets the Catppuccin Mocha theme, size 14, a block cursor with the blaze shader, Option as Alt, copy on select, padding, and quiet notifications for agents that are blocked or done.
+
+To check everything, run `./verify.sh`.
+
+Requirements:
+- macOS 15 or later
+- Node 20 or later
+- `git`, and `gh` for PR state
+- ImageMagick, optional, for Pokémon sprites
+
+## Concepts
+
+| Herdr | Rex |
+| --- | --- |
+| space | session |
+| tab | tab |
+| agent | a pane whose program reports status (OSC 7501). Claude Code does this natively. |
+| sidebar (spaces and agents) | Rex's sidebar (Cmd-B) and its Activity view |
+| mods | Lua actions in `rex/`, and Node TUIs in `tui/` |
+
+## Keys
+
+| Key | Does |
+| --- | --- |
+| Cmd-N | New task worktree: prompts for a name and an optional first message, creates `<prefix>/<slug>` from the fetched default branch, and starts Claude in a new session |
+| Cmd-Shift-T | The same, as a worker tab in this session |
+| Cmd-Alt-K | Clean up worktrees: merged and clean ones start ticked, their panes close, and nothing is removed with `--force` |
+| Cmd-Alt-O | Toggle the job board column |
+| Cmd-Alt-P | Toggle the Pokémon strip |
+| Cmd-] / Cmd-[ | Next or previous agent, across sessions |
+| Ctrl-1..9, Cmd-Alt-] / [ | Go to session N, or the next or previous session |
+| Cmd-1..9, Ctrl-Tab, Cmd-Shift-] / [ | Tabs |
+| Cmd-D / Cmd-Shift-D | Split right or down |
+| Cmd-Alt-arrows | Focus a pane |
+| Cmd-Alt-Shift-arrows | Move a pane |
+| Cmd-Shift-Enter | Zoom a pane |
+| Cmd-P / Cmd-K / Cmd-Shift-P | Go to anything, the session picker, the command palette |
+| Alt-arrows, Cmd-arrows, Alt-Backspace, Cmd-Backspace | Readline word and line moves |
+
+The full map is in `rex/keys.lua`. Run `rex keymap` to see what each key does after the config is merged.
+
+## How "tell me when it's ready" works
+
+- **Agent state.** Claude Code reports `working`, `blocked` (with the question it is asking) and `done` to Rex through OSC 7501, with no hook needed. Rex shows the state on tabs, in the session picker and in the Activity sidebar. With Apply Herdr Look, it also sends a macOS notification when an agent is blocked or done.
+- **Orchestrate runs.** `tui/notifier.js` runs under launchd. It watches `state.md` in `~/.claude/orchestrate/runs` and `~/.config/agent-orchestrate/runs`, and posts one macOS notification for each new "For you" item. The job board (`tui/job-board.js`) shows the same runs, with units, PR state, For you and Activity. Both use the same "already seen" list, so nothing is announced twice.
+
+## Pokémon
+
+The strip (`tui/pokemon.js`) gives each Claude agent in Rex a Pokémon. Its sprite walks while the agent works, stands with `!` when the agent needs you, and sleeps when the agent is idle. Pokémon gain XP from merged orchestrate units and evolve at Lv 16 and 32. The strip draws with the kitty graphics protocol, which Rex supports. On other terminals use `--ansi` for half-block art. Click a Pokémon to focus its pane.
+
+No art ships with this repo. On first use, sprites are downloaded from [PMDCollab SpriteCollab](https://github.com/PMDCollab/SpriteCollab) and cut into frames with ImageMagick. Pokémon is © Nintendo, Creatures and GAME FREAK, and each sprite belongs to the artist credited by SpriteCollab.
+
+## Per-repo settings
+
+The worktree commands read git config from the `rex.`, `herdr.` and `cmux.` namespaces, in that order:
+
+```sh
+git config rex.branchPrefix yourname     # default: $REX_BRANCH_PREFIX, else $USER
+git config rex.worktreeRoot ~/worktrees  # default: ../<repo>-worktrees
+git config rex.worktreeBase origin/main  # default: the remote's HEAD
+```
+
+## Layout of this repo
+
+| Path | Contents |
+| --- | --- |
+| `rex/` | `init.lua` and its modules (`keys`, `agents`, `worktree`, `layout`, `look`). This folder is `~/.config/rex`. |
+| `bin/` | `task-worktree` and `worktree-prune`, the git work behind the actions. |
+| `tui/` | The job board, notifier and Pokémon strip. `tui/lib/` holds parsing copied unchanged from herdr-config's mods, with `host.js` standing in for the Herdr mod API. |
+| `launchd/` | The notifier's launch agent template. |
+| `docs/rex-notes.md` | The Rex facts this relies on, checked against Rex 1.0.1. |
+
+## Known gaps
+
+- **Herdr's sidebar** (spaces, an agents list with an Orchestrators section and "for you" pills) has no Rex equivalent you can extend. Rex's own sidebar and Activity view replace it.
+- **Herdr swapped panes; Rex moves them.** Cmd-Alt-Shift-arrows moves the focused pane.
+- **Pokémon picks** made in Herdr are keyed by Herdr pane ids, so they are not imported. Box XP and evolutions are.
+- **Rex is closed-source beta software.** Action names may change. `rex keymap` reports bindings whose action no longer exists.
+
+## License
+
+The code is MIT.

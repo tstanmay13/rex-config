@@ -1,0 +1,8 @@
+{
+  "name": "rex-config",
+  "private": true,
+  "type": "module",
+  "description": "A Herdr-style agent workspace for the Rex terminal",
+  "scripts": { "test": "node --test test/*.test.mjs", "verify": "./verify.sh" },
+  "engines": { "node": ">=20" }
+}
