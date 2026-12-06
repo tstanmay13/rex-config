@@ -1,0 +1,203 @@
+// Kitty graphics protocol: display PNG frames in a terminal that supports it.
+// Falls back to half-block rendering (top-half "▀" with 24-bit fg/bg) when
+// kitty is not available or --ansi is passed.
+//
+// Frame extraction: uses ImageMagick to split GIFs into per-frame PNGs (cached
+// beside the GIF). Kitty transmission uses a=T, f=100, chunked base64 <= 4096,
+// q=2, with placement ids so frames replace instead of stacking.
+
+import { execSync, execFileSync } from "node:child_process";
+import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
+import { join, dirname, basename } from "node:path";
+
+const MAGICK = "/opt/homebrew/bin/magick";
+const CHUNK_SIZE = 4096; // base64 chars per chunk
+
+// --- Kitty protocol detection ---
+
+export function queryKitty() {
+  // Send kitty graphics query and check for OK response.
+  // This is synchronous and uses raw terminal I/O.
+  return new Promise((resolve) => {
+    const query = "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\";
+    const wasRaw = process.stdin.isRaw;
+    if (process.stdin.isTTY) {
+      process.stdin.setRawMode(true);
+    }
+    process.stdout.write(query);
+
+    let buf = "";
+    const timeout = setTimeout(() => {
+      cleanup();
+      resolve(false);
+    }, 500);
+
+    const onData = (data) => {
+      buf += data.toString();
+      if (buf.includes("OK")) {
+        cleanup();
+        resolve(true);
+      }
+    };
+
+    const cleanup = () => {
+      clearTimeout(timeout);
+      process.stdin.removeListener("data", onData);
+      if (process.stdin.isTTY) {
+        process.stdin.setRawMode(wasRaw ?? false);
+      }
+      process.stdin.pause();
+    };
+
+    process.stdin.resume();
+    process.stdin.on("data", onData);
+  });
+}
+
+// --- Frame extraction from GIF ---
+
+export function extractFrames(gifPath) {
+  const dir = dirname(gifPath);
+  const base = basename(gifPath, ".gif");
+  const framesDir = join(dir, `${base}-frames`);
+
+  // Check if frames already extracted
+  if (existsSync(framesDir)) {
+    const files = readdirSync(framesDir).filter((f) => f.endsWith(".png")).sort();
+    if (files.length > 0) {
+      return files.map((f) => join(framesDir, f));
+    }
+  }
+
+  mkdirSync(framesDir, { recursive: true });
+
+  try {
+    execFileSync(MAGICK, [gifPath, "-coalesce", join(framesDir, "frame-%02d.png")], {
+      timeout: 30000,
+    });
+  } catch (e) {
+    return [];
+  }
+
+  const files = readdirSync(framesDir).filter((f) => f.endsWith(".png")).sort();
+  return files.map((f) => join(framesDir, f));
+}
+
+// --- Frame timing from GIF ---
+
+export function getFrameDelays(gifPath) {
+  // Returns array of delays in ms for each frame
+  try {
+    const out = execFileSync(MAGICK, ["identify", "-format", "%T\\n", gifPath], {
+      timeout: 10000,
+      encoding: "utf8",
+    });
+    return out.trim().split("\n").map((d) => Math.max(20, Number(d) * 10)); // centiseconds to ms
+  } catch {
+    return [125]; // default ~8fps
+  }
+}
+
+// --- Kitty graphics protocol ---
+
+let nextPlacementId = 1;
+
+export function kittyDisplayPNG(pngPath, row, col, placementId) {
+  const data = readFileSync(pngPath);
+  const b64 = data.toString("base64");
+
+  // Send in chunks
+  const chunks = [];
+  for (let i = 0; i < b64.length; i += CHUNK_SIZE) {
+    chunks.push(b64.slice(i, i + CHUNK_SIZE));
+  }
+
+  let out = "";
+  for (let i = 0; i < chunks.length; i++) {
+    const isLast = i === chunks.length - 1;
+    if (i === 0) {
+      // First chunk: include all parameters
+      out += `\x1b_Ga=T,f=100,q=2,p=${placementId},m=${isLast ? 0 : 1};${chunks[i]}\x1b\\`;
+    } else {
+      out += `\x1b_Gm=${isLast ? 0 : 1};${chunks[i]}\x1b\\`;
+    }
+  }
+
+  // Position cursor then write
+  return `\x1b[${row};${col}H${out}`;
+}
+
+export function kittyDeletePlacement(placementId) {
+  return `\x1b_Ga=d,d=I,p=${placementId},q=2\x1b\\`;
+}
+
+export function kittyDeleteAll() {
+  return `\x1b_Ga=d,d=a,q=2\x1b\\`;
+}
+
+export function allocPlacementId() {
+  return nextPlacementId++;
+}
+
+// --- Half-block fallback rendering ---
+
+// Read PNG pixel data using ImageMagick (returns flat RGBA array, width, height)
+export function readPNGPixels(pngPath) {
+  try {
+    // Get dimensions
+    const dims = execFileSync(MAGICK, ["identify", "-format", "%w %h", pngPath], {
+      timeout: 5000,
+      encoding: "utf8",
+    }).trim().split(" ");
+    const w = Number(dims[0]);
+    const h = Number(dims[1]);
+
+    // Get raw RGBA pixels
+    const raw = execFileSync(MAGICK, [
+      pngPath, "-depth", "8", "rgba:-",
+    ], { timeout: 5000 });
+
+    return { width: w, height: h, data: raw };
+  } catch {
+    return null;
+  }
+}
+
+// Render a PNG as half-block characters with 24-bit color
+export function halfBlockRender(pngPath, maxCols) {
+  const px = readPNGPixels(pngPath);
+  if (!px) return "";
+
+  const { width, height, data } = px;
+  const cols = Math.min(width, maxCols || width);
+  const rows = Math.ceil(height / 2);
+  let out = "";
+
+  for (let row = 0; row < rows; row++) {
+    const y0 = row * 2;
+    const y1 = row * 2 + 1;
+    let line = "";
+    for (let x = 0; x < cols; x++) {
+      const i0 = (y0 * width + x) * 4;
+      const i1 = y1 < height ? (y1 * width + x) * 4 : -1;
+
+      const r0 = data[i0], g0 = data[i0 + 1], b0 = data[i0 + 2], a0 = data[i0 + 3];
+      const r1 = i1 >= 0 ? data[i1] : 0;
+      const g1 = i1 >= 0 ? data[i1 + 1] : 0;
+      const b1 = i1 >= 0 ? data[i1 + 2] : 0;
+      const a1 = i1 >= 0 ? data[i1 + 3] : 0;
+
+      if (a0 < 128 && a1 < 128) {
+        line += " ";
+      } else if (a0 < 128) {
+        line += `\x1b[38;2;${r1};${g1};${b1}m▄\x1b[0m`; // lower half
+      } else if (a1 < 128 || i1 < 0) {
+        line += `\x1b[38;2;${r0};${g0};${b0}m▀\x1b[0m`; // upper half
+      } else {
+        line += `\x1b[38;2;${r0};${g0};${b0};48;2;${r1};${g1};${b1}m▀\x1b[0m`; // both
+      }
+    }
+    out += line + "\n";
+  }
+  return out;
+}

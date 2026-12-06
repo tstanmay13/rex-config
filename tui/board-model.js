@@ -1,0 +1,140 @@
+// board-model.js — pure functions that turn orchestrate runs into the board view model.
+// No I/O; reuses tui/lib/state.js, forYou.js, activity.js unchanged.
+
+import { tables, runAsk, orchWord, strictWord, prNumber, forYouSection } from "./lib/state.js";
+import { forYouItems } from "./lib/forYou.js";
+import { snapshot, record } from "./lib/activity.js";
+
+// ---------- stage ----------
+
+const STAGES = ["build", "self-check", "ai-review", "verify", "fix", "merge", "real-run", "done"];
+
+function stageOf(u) {
+  const s = String(u.stage ?? "").trim().toLowerCase().split(/\s/)[0];
+  if (STAGES.includes(s)) return s;
+  const note = String(u.status ?? "").toLowerCase();
+  const hits = [
+    ["self-check", /self-check/], ["ai-review", /ai-review|review round/], ["verify", /verif|recheck/],
+    ["fix", /\bfix|rework|\bf\d+\b|\bred\b|finding/], ["build", /build|implement|prompted|dispatch/],
+  ].map(([st, re]) => { const m = re.exec(note); return m ? [st, m.index] : null; }).filter(Boolean);
+  return hits.sort((a, b) => a[1] - b[1])[0]?.[0] ?? null;
+}
+
+// ---------- unit row ----------
+
+const isBranch = (b) => /^[\w.\/-]+$/.test(b) && !/^(detached|none|-+|n\/a)$/i.test(b);
+
+function unitRow(u) {
+  const b = (u.branch ?? "").split(/[\s,]/)[0];
+  return { unit: u, branch: isBranch(b) ? b : "", number: prNumber(u.pr), stage: stageOf(u) };
+}
+
+export function unitLabel(unit) {
+  const m = /^([A-Z0-9][A-Za-z0-9-]{0,5})\s+(.+)$/.exec(unit ?? "");
+  return m && /[A-Z0-9]/.test(m[1][0]) ? { tag: m[1], name: m[2] } : { tag: "", name: unit ?? "" };
+}
+
+// ---------- status word ----------
+
+const RANK = { "needs-you": 0, ready: 1, open: 2, working: 2, waiting: 3, paused: 4, dropped: 5, closed: 5, merged: 6 };
+
+function statusWord(u) {
+  const { word, rest } = orchWord(u.status);
+  return { word, rest, rank: RANK[word] ?? 3 };
+}
+
+// ---------- group ----------
+
+function groupOf(row, word) {
+  const rank = RANK[word] ?? 3;
+  if (rank >= 5) return "done";
+  if (!row.unit) return "other";
+  if (word === "ready") return "merge";
+  if (word === "waiting" || word === "paused") return "waiting";
+  return row.stage && row.stage !== "done" && row.stage !== "real-run" ? row.stage : "working";
+}
+
+// ---------- build the view model for a single run ----------
+
+export function buildRunView(run) {
+  // run: { run (name), path, mtime, text }
+  const text = run.text ?? "";
+  const t = tables(text);
+  const ask = runAsk(text);
+  const closed = /^\*\*Closed:\*\*/m.test(text);
+
+  const rows = t.units.map((u) => {
+    const r = unitRow(u);
+    const st = statusWord(u);
+    const label = unitLabel(u.unit);
+    return {
+      tag: label.tag,
+      name: label.name,
+      unit: u.unit,
+      branch: r.branch,
+      pr: r.number,
+      stage: r.stage,
+      word: st.word,
+      rest: st.rest,
+      rank: st.rank,
+      group: groupOf(r, st.word),
+    };
+  });
+
+  return { run: run.run, mtime: run.mtime, closed, ask, rows, workers: t.workers };
+}
+
+// ---------- for-you items across runs ----------
+
+export function forYouByRun(runs) {
+  const byRun = {};
+  const cutoff = Date.now() / 1000 - 14 * 86400;
+  for (const r of runs.filter((x) => x.mtime > cutoff).slice(0, 15)) {
+    if (!r.text || /^\*\*Closed:\*\*/m.test(r.text)) continue;
+    const t = tables(r.text);
+    byRun[r.run] = forYouItems(r.run, {
+      units: t.units,
+      workers: t.workers,
+      ask: runAsk(r.text),
+      forYou: forYouSection(r.text),
+    }, strictWord, prNumber);
+  }
+  return byRun;
+}
+
+// ---------- activity ----------
+
+export function recordActivity(store, runs) {
+  const now = Date.now();
+  let s = store ?? {};
+  for (const r of runs) {
+    if (!r.text) continue;
+    const t = tables(r.text);
+    s = record(s, r.run, snapshot(t.units, forYouSection(r.text), orchWord, prNumber), now);
+  }
+  return s;
+}
+
+// ---------- flags (orchestrate.flags) ----------
+// Simplified for Rex: keyed by run name instead of agent address.
+
+export function computeFlags(byRun) {
+  const flags = {};
+  for (const [name, items] of Object.entries(byRun)) {
+    const f = { run: name, ready: 0, need: 0 };
+    for (const x of items) x.word === "ready" ? f.ready++ : f.need++;
+    flags[name] = f;
+  }
+  return flags;
+}
+
+// ---------- ago ----------
+
+export function ago(epochSec) {
+  const d = Date.now() / 1000 - epochSec;
+  return d < 90 ? "just now" : d < 3600 ? `${Math.round(d / 60)}m ago` : d < 86400 ? `${Math.round(d / 3600)}h ago` : `${Math.round(d / 86400)}d ago`;
+}
+
+// ---------- short ----------
+
+export const short = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
