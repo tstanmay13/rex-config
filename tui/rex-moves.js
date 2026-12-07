@@ -52,7 +52,11 @@ async function soloWindow(block, session, label) {
     layout: { block: { flavor: SHELL, label: "move-temp", options: { command: ["sleep", "30"] } } },
   }, session);
   const temp = w.block_ids[0];
-  await api("session.move_block", { block_id: block, anchor_block_id: temp }, session);
+  // A new window's pane can take a moment to be placed; until then move_block can't find it.
+  for (let i = 0; ; i++) {
+    try { await api("session.move_block", { block_id: block, anchor_block_id: temp }, session); break; }
+    catch (e) { if (i >= 5 || !/not found/.test(e.message)) throw e; await new Promise((r) => setTimeout(r, 300)); }
+  }
   await exec("rex", ["block", "close", "-s", session, temp]);
   return w.window_id;
 }

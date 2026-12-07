@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { rexSession, findLeads, boardRows, planSlot, holdLeads, promptText, lastReply, needsYou, GRACE_MS } from "../tui/workstation-model.js";
+import { rexSession, findLeads, boardRows, planSlots, holdLeads, promptText, lastReply, needsYou, GRACE_MS } from "../tui/workstation-model.js";
 
 const rec = (state, extra = {}) => ({ state, updated_at: new Date(extra.t ?? 0).toISOString(), ...extra });
 const agent = (address, records) => ({ address, records });
@@ -43,34 +43,39 @@ test("boardRows ignores the orchestrate child record when reading a lead's state
 
 const row = (block, st) => ({ block, state: st, forYou: [] });
 
-test("planSlot fills an empty slot with the first lead that needs you", () => {
-  assert.deepEqual(planSlot({ rows: [row("a", "working"), row("b", "ask")] }), { pull: "b", send: null, slot: { block: "b" } });
-  assert.deepEqual(planSlot({ rows: [row("a", "working")] }), { pull: null, send: null, slot: null });
+test("planSlots brings in every lead that needs you, up to the cap", () => {
+  const rows = [row("a", "working"), row("b", "ask"), row("c", "perm"), row("d", "ask"), row("e", "ask")];
+  const p = planSlots({ rows });
+  assert.deepEqual(p.pull, ["b", "c", "d"]);
+  assert.deepEqual(p.slots.map((s) => s.block), ["b", "c", "d"]);
+  assert.deepEqual(planSlots({ rows: [row("a", "working")] }), { send: [], pull: [], slots: [] });
 });
 
-test("planSlot keeps an answered lead for the grace period, then gives way only to a waiting lead", () => {
+test("planSlots sends an answered lead home after the grace period, leaving the column empty", () => {
+  const rows = [row("a", "working")];
+  let p = planSlots({ slots: [{ block: "a" }], rows, now: 1000 });
+  assert.deepEqual([p.send, p.slots[0].leftAt], [[], 1000]);
+  p = planSlots({ slots: p.slots, rows, now: 1000 + GRACE_MS });
+  assert.deepEqual([p.send, p.slots], [["a"], []]);
+});
+
+test("planSlots never sends a lead home while you are typing in it, or while it still needs you", () => {
   const rows = [row("a", "working"), row("b", "ask")];
-  let p = planSlot({ slot: { block: "a" }, rows, now: 1000 });
-  assert.equal(p.send, null);
-  assert.equal(p.slot.leftAt, 1000);
-  p = planSlot({ slot: p.slot, rows, now: 1000 + GRACE_MS });
-  assert.deepEqual([p.send, p.pull], ["a", "b"]);
-  // Nobody else waiting: the answered lead stays so you can watch it.
-  p = planSlot({ slot: { block: "a", leftAt: 0 }, rows: [row("a", "working")], now: 10 * GRACE_MS });
-  assert.deepEqual([p.send, p.pull], [null, null]);
+  let p = planSlots({ slots: [{ block: "a", leftAt: 0 }, { block: "b", leftAt: 5 }], rows, typing: { a: true }, now: 10 * GRACE_MS });
+  assert.deepEqual(p.send, []);
+  assert.deepEqual(p.slots.map((s) => [s.block, s.leftAt]), [["a", undefined], ["b", undefined]]);
 });
 
-test("planSlot never swaps while you are typing, nor while the slot lead still needs you", () => {
-  const rows = [row("a", "working"), row("b", "perm")];
-  assert.equal(planSlot({ slot: { block: "a", leftAt: 0 }, rows, typing: true, now: 10 * GRACE_MS }).send, null);
-  const p = planSlot({ slot: { block: "a", leftAt: 5 }, rows: [row("a", "ask"), row("b", "perm")], now: 10 * GRACE_MS });
-  assert.equal(p.send, null);
-  assert.equal(p.slot.leftAt, undefined);
+test("planSlots keeps a lead you brought in until it has needed you and been answered", () => {
+  const p = planSlots({ slots: [{ block: "a", manual: true, leftAt: 0 }], rows: [row("a", "working")], now: 10 * GRACE_MS });
+  assert.deepEqual(p.send, []);
+  const asked = planSlots({ slots: p.slots, rows: [row("a", "ask")], now: 10 * GRACE_MS });
+  assert.equal(asked.slots[0].manual, undefined);
 });
 
-test("planSlot frees the slot when its lead's pane or run is gone", () => {
-  const p = planSlot({ slot: { block: "a" }, rows: [row("b", "ask")] });
-  assert.deepEqual([p.send, p.pull], ["a", "b"]);
+test("planSlots frees a slot whose lead's pane or run is gone", () => {
+  const p = planSlots({ slots: [{ block: "a" }], rows: [row("b", "ask")] });
+  assert.deepEqual([p.send, p.pull], [["a"], ["b"]]);
 });
 
 const SCREEN = `⏺ Earlier reply.
@@ -113,11 +118,10 @@ test("a lead sent home stays home until its status changes", () => {
   ];
   const held = holdLeads({}, rows, "b:a");
   assert.deepEqual(held, { "b:a": 100 });
-  assert.equal(planSlot({ slot: null, rows, held }).pull, "b:b");
-  // b:a reports again: the hold lapses and it can come back.
+  assert.deepEqual(planSlots({ rows, held }).pull, ["b:b"]);
   const later = [{ ...rows[0], since: 300 }, rows[1]];
   assert.deepEqual(holdLeads(held, later), {});
-  assert.equal(planSlot({ slot: null, rows: later, held: holdLeads(held, later) }).pull, "b:a");
+  assert.deepEqual(planSlots({ rows: later, held: holdLeads(held, later) }).pull, ["b:a", "b:b"]);
 });
 
 test("a PR waiting on someone else's review is not a need, and its section parses", async () => {

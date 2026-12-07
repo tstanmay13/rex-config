@@ -74,26 +74,31 @@ export function boardRows(leads, forYou = {}, review = {}) {
   });
 }
 
-// Who sits in the reply slot. slot: { block, leftAt?, manual? } or null. rows: boardRows().
-// typing: you have text in the slot lead's prompt. Returns { pull, send, slot }.
-//   - An empty slot takes the first lead that needs you.
-//   - A lead in the slot stays while it needs you, while you are typing into it, and for
-//     GRACE_MS after it stops needing you. After that it gives way only to another lead that
-//     needs you; with nobody waiting it stays, so you can watch it work.
-// held: { block: since } for leads you sent home. A held lead isn't pulled back in until its
-// status changes (a new since), so sending one home doesn't bounce it straight back.
-export function planSlot({ slot = null, rows = [], typing = false, now = Date.now(), held = {} }) {
+export const MAX_SLOTS = 3;
+
+// Who sits in the slot column. Every lead that needs you is there (up to `max`, stacked); one
+// that stops needing you leaves after GRACE_MS, so an empty column means nothing needs you.
+//   slots:  [{ block, leftAt?, manual? }]   typing: { block: true } when its prompt has text
+//   held:   leads you sent home, see holdLeads()
+// A lead never leaves while you have text in its prompt. One you brought in yourself (manual)
+// stays until you send it home, or until it has needed you and you've answered it.
+// Returns { send: [blocks], pull: [blocks], slots }.
+export function planSlots({ slots = [], rows = [], typing = {}, now = Date.now(), held = {}, max = MAX_SLOTS }) {
+  const live = new Set(rows.filter((r) => r.state !== "gone").map((r) => r.block));
   const waiting = rows.filter((r) => needsYou(r) && !(Object.hasOwn(held, r.block) && held[r.block] === r.since)).map((r) => r.block);
-  if (!slot) return waiting.length ? { pull: waiting[0], send: null, slot: { block: waiting[0] } } : { pull: null, send: null, slot: null };
-  if (!rows.some((r) => r.block === slot.block && r.state !== "gone") && !slot.manual) {
-    // The lead's pane is gone or its run closed: free the slot.
-    return { pull: waiting[0] ?? null, send: slot.block, slot: waiting[0] ? { block: waiting[0] } : null };
+  const keep = [], send = [];
+  for (const s of slots) {
+    if (!live.has(s.block) && !s.manual) send.push(s.block);
+    else if (waiting.includes(s.block)) keep.push({ block: s.block, origin: s.origin });
+    else if (typing[s.block] || s.manual) keep.push({ ...s, leftAt: undefined });
+    else {
+      const leftAt = s.leftAt ?? now;
+      if (now - leftAt < GRACE_MS) keep.push({ ...s, leftAt }); else send.push(s.block);
+    }
   }
-  if (waiting.includes(slot.block)) return { pull: null, send: null, slot: { ...slot, leftAt: undefined } };
-  const leftAt = slot.leftAt ?? now;
-  const next = waiting.find((b) => b !== slot.block);
-  if (typing || now - leftAt < GRACE_MS || !next) return { pull: null, send: null, slot: { ...slot, leftAt } };
-  return { pull: next, send: slot.block, slot: { block: next } };
+  const here = new Set(keep.map((s) => s.block));
+  const pull = waiting.filter((b) => !here.has(b)).slice(0, Math.max(0, max - keep.length));
+  return { send, pull, slots: [...keep, ...pull.map((block) => ({ block }))] };
 }
 
 // Text in Claude Code's prompt line, from a screen capture: "" when the prompt is empty.

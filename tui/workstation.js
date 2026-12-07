@@ -3,7 +3,7 @@
 // for the reply slot on the left.
 //
 //   node tui/workstation.js               run the board (inside the workstation's board pane)
-//   node tui/workstation.js --home        send the lead in the slot back to its own session
+//   node tui/workstation.js --home [BLOCK] send a lead in the slot column (default the top one) home
 //   node tui/workstation.js --bring BLOCK put a lead in the slot now
 //   node tui/workstation.js --next        put the next lead that needs you in the slot
 //   node tui/workstation.js --home-all    send the slot lead and daily home (before closing it)
@@ -24,7 +24,7 @@ import { stateHome, exec } from "./lib/host.js";
 import { listAgents } from "./agents.js";
 import { listRuns, ROOTS } from "./runs.js";
 import { forYouByRun, reviewByRun } from "./board-model.js";
-import { findLeads, boardRows, planSlot, holdLeads, needsYou, promptText, lastReply, ago } from "./workstation-model.js";
+import { findLeads, boardRows, planSlots, holdLeads, MAX_SLOTS, needsYou, promptText, lastReply, ago } from "./workstation-model.js";
 import * as R from "./rex-moves.js";
 
 const WS = process.env.REX_WORKSTATION_SESSION || "workstation";
@@ -44,7 +44,12 @@ function log(...a) { try { appendFileSync(LOG(), `${new Date().toISOString()} ${
 
 // ---------- state ----------
 function load() {
-  try { return { slot: null, ...JSON.parse(readFileSync(STATE(), "utf8")) }; } catch { return { slot: null }; }
+  try {
+    const d = JSON.parse(readFileSync(STATE(), "utf8"));
+    const slots = d.slots ?? (d.slot ? [d.slot] : []); // before the column held several leads
+    delete d.slot;
+    return { ...d, slots };
+  } catch { return { slots: [] }; }
 }
 function save(s) {
   mkdirSync(dirname(STATE()), { recursive: true });
@@ -70,17 +75,42 @@ async function labelsIn(session, windowId) {
 }
 const idlePane = { block: { flavor: "com.superlogical.terminal.shell", label: IDLE_LABEL, options: { command: [NODE, `${REPO}/tui/slot-idle.js`], cwd: REPO } } };
 
-// Put the lead in the slot: next to the placeholder, which then closes so the lead fills it.
-async function fillSlot(ws, block, idle, focus) {
-  const origin = await R.pullIn(block, { hostSession: ws, anchor: idle, direction: "horizontal", side: "before", ratio: 0.5 });
-  await exec("rex", ["block", "close", "-s", ws, idle]);
+// The slot column: the leads that need you, stacked top to bottom, or the placeholder when
+// there are none. A lead joins in place of the placeholder, or below the last lead.
+// `home`: the lead's run session from state.md. It is where the lead belongs, whatever session
+// it happened to be found in (a move interrupted earlier can leave it in the workstation).
+async function addToSlots(ws, s, block, labels, focus, home) {
+  const idle = Object.keys(labels).find((b) => labels[b] === IDLE_LABEL);
+  const last = s.slots.at(-1)?.block;
+  let origin;
+  if (last) origin = await R.pullIn(block, { hostSession: ws, anchor: last, direction: "vertical", side: "after", ratio: 0.5 });
+  else if (idle) {
+    origin = await R.pullIn(block, { hostSession: ws, anchor: idle, direction: "horizontal", side: "before", ratio: 0.5 });
+    await exec("rex", ["block", "close", "-s", ws, idle]);
+  } else throw new Error("no slot placeholder; press Cmd-Shift-H to repair");
+  if (home && origin.session_id !== home) origin = { ...origin, session_id: home, before: null };
+  s.slots.push({ block, origin });
+  await evenSlots(ws, s.slots);
   if (focus) await R.api("session.focus_block", { block_id: block }, ws).catch(() => {});
-  return origin;
+  return s.slots.at(-1);
 }
-// Send the slot's lead home, leaving the placeholder in its place.
-async function emptySlot(ws, slot) {
-  await R.api("session.new_split", { anchor_id: slot.block, direction: "horizontal", side: "after", ratio: 0.5, focus: false, layout: idlePane }, ws);
-  await R.sendHome(slot.block, slot.origin, ws);
+// Send one lead home. The last one out leaves the placeholder in its place.
+async function removeFromSlots(ws, s, block) {
+  const slot = s.slots.find((x) => x.block === block);
+  if (!slot) return;
+  if (s.slots.length === 1) {
+    await R.api("session.new_split", { anchor_id: block, direction: "horizontal", side: "after", ratio: 0.5, focus: false, layout: idlePane }, ws);
+  }
+  await R.sendHome(block, slot.origin, ws);
+  s.slots = s.slots.filter((x) => x !== slot);
+  await evenSlots(ws, s.slots);
+}
+// Give every lead in the column the same height.
+async function evenSlots(ws, slots) {
+  for (let i = 0; i < slots.length - 1; i++) {
+    await R.api("session.resize_pane", { before_block_id: slots[i].block, after_block_id: slots[i + 1].block, direction: "vertical", ratio: 1 / (slots.length - i) }, ws)
+      .catch((e) => log("even failed", e.message));
+  }
 }
 
 // daily: the block pinned before, wherever it is now, else the only block of the daily window.
@@ -139,7 +169,7 @@ function rowLines(r, ui, cols) {
   // Not waiting on you but on someone else's review: its own tag, never "needs you".
   const inReview = !need && r.review.length > 0 && r.state !== "working";
   const [col, ic, word] = ICON[inReview ? "review" : r.state === "turn" && !r.forYou.length ? "idle" : r.state] ?? ICON.idle;
-  const here = ui.slot === r.block ? `${C.mauve}▶ ` : "  ";
+  const here = ui.inSlots.has(r.block) ? `${C.mauve}▶ ` : "  ";
   const right = need && r.since ? `${col}${ago(r.since)}` : inReview ? `${C.blue}in review` : `${C.dim}${r.state === "turn" ? "done" : word}`;
   // Fit the plain name, not the coloured string: escape codes would count against the width.
   const lead = `${here}${col}${ic}${C.off} `;
@@ -151,25 +181,33 @@ function rowLines(r, ui, cols) {
     : r.review.length ? reviewText(r.review[0]) + (r.review.length > 1 ? `  (+${r.review.length - 1} more)` : "")
     : r.agent?.title || word;
   const lines = [head, `    ${need ? C.sub : C.dim}${fit(String(what).replace(/\s+/g, " "), cols - 5)}${C.off}`];
-  if (!ui.closed.has(r.run)) {
-    const ctx = ui.ctx[r.run];
-    const w = cols - 8; // 6 columns of indent, plus margin for a leading space kept by wrap()
-    const sec = (t) => lines.push(`    ${C.mauve}${t}${C.off}`);
-    if (ctx?.recap) { sec("Where it stands"); for (const l of wrap(ctx.recap, w)) lines.push(`      ${C.ital}${C.sub}${l}${C.off}`); }
-    if (r.forYou.length) {
-      sec("For you");
-      for (const x of r.forYou) for (const [i, l] of wrap(`${x.unit ? `${x.unit}: ` : ""}${x.ask || x.key}`, w - 2).entries()) lines.push(`      ${C.yellow}${i ? " " : "⚑"}${C.off} ${C.text}${l}${C.off}`);
+  const ctx = ui.ctx[r.run];
+  const w = cols - 8; // 6 columns of indent, plus margin for a leading space kept by wrap()
+  // Folded (the default): the recap, at most two lines. Space opens the rest.
+  if (!ui.open.has(r.run)) {
+    if (ctx?.recap) {
+      const rl = wrap(ctx.recap, w);
+      for (const [i, l] of rl.slice(0, 2).entries()) lines.push(`    ${C.ital}${C.dim}${i === 1 && rl.length > 2 ? fit(l, w - 1) + "…" : l}${C.off}`);
     }
-    if (r.review.length) {
-      sec("Waiting on review");
-      for (const x of r.review) for (const [i, l] of wrap(reviewText(x), w - 2).entries()) lines.push(`      ${C.blue}${i ? " " : "◷"}${C.off} ${C.sub}${l}${C.off}`);
-    }
-    sec("Last message");
-    if (!ctx) lines.push(`      ${C.dim}loading…${C.off}`);
-    else if (!ctx.lines.length) lines.push(`      ${C.dim}(nothing on screen)${C.off}`);
-    else for (const l of ctx.lines.flatMap((x) => wrap(x, w))) lines.push(`      ${C.text}${l}${C.off}`);
     lines.push("");
+    return lines;
   }
+  const sec = (t) => lines.push(`    ${C.mauve}${t}${C.off}`);
+  if (ctx?.recap) { sec("Where it stands"); for (const l of wrap(ctx.recap, w)) lines.push(`      ${C.ital}${C.sub}${l}${C.off}`); }
+  if (r.forYou.length) {
+    sec("For you");
+    for (const x of r.forYou) for (const [i, l] of wrap(`${x.unit ? `${x.unit}: ` : ""}${x.ask || x.key}`, w - 2).entries()) lines.push(`      ${C.yellow}${i ? " " : "⚑"}${C.off} ${C.text}${l}${C.off}`);
+  }
+  if (r.review.length) {
+    sec("Waiting on review");
+    for (const x of r.review) for (const [i, l] of wrap(reviewText(x), w - 2).entries()) lines.push(`      ${C.blue}${i ? " " : "◷"}${C.off} ${C.sub}${l}${C.off}`);
+  }
+  sec("Last message");
+  const last = ctx?.lines.flatMap((x) => wrap(x, w)) ?? [];
+  if (!ctx) lines.push(`      ${C.dim}loading…${C.off}`);
+  else if (!last.length) lines.push(`      ${C.dim}(nothing on screen)${C.off}`);
+  else for (const l of last.slice(-14)) lines.push(`      ${C.text}${l}${C.off}`);
+  lines.push("");
   return lines;
 }
 
@@ -196,7 +234,7 @@ function render(ui) {
   for (const [i, l] of flat.slice(from, from + room)) out.push(`${i === ui.sel ? C.sel : ""} ${l}`);
   while (out.length < rows - 1) out.push("");
   const note = ui.note ? `${C.yellow}${fit(ui.note, 50)}${C.off}  ` : "";
-  out.push(`${note}${C.dim}⏎ answer in the slot · space fold · o open PR · r refresh${C.off}`);
+  out.push(`${note}${C.dim}⏎ bring here · space details · o open PR · r refresh${C.off}`);
   process.stdout.write("\x1b[H" + out.slice(0, rows).map((l) => l + "\x1b[K" + C.off).join("\n"));
 }
 
@@ -206,12 +244,13 @@ async function main() {
   if (!me) { console.error("workstation.js runs inside the workstation's board pane (REX_BLOCK is unset)."); process.exit(1); }
   mkdirSync(stateHome(), { recursive: true });
   writeFileSync(PIDFILE(), String(process.pid));
-  const ui = { rows: [], sel: 0, closed: new Set(), ctx: {}, slot: null, note: "" }; // rows start expanded
+  const ui = { rows: [], sel: 0, open: new Set(), ctx: {}, inSlots: new Set(), note: "" };
+  let turn = 0; // Cmd-Shift-J rotates through the leads already in the column
   let busy = false, again = false;
 
   async function context(rows) {
     for (const r of rows) {
-      if (ui.closed.has(r.run) || !r.agent) continue;
+      if (!r.agent) continue; // every row shows its recap; open rows also the last message
       const c = await exec("rex", ["capture", "-s", r.agent.space, "-b", r.block, "--unwrap"]);
       if (c.code === 0) ui.ctx[r.run] = lastReply(c.stdout, 60);
     }
@@ -229,8 +268,26 @@ async function main() {
       // A failed read must not look like "the slot is empty": skip this pass instead.
       if (!win) { log("workstation view unavailable, skipping pass"); return; }
       const labels = await labelsIn(ws, win.window_id);
+      const agents = await listAgents();
+      const runs = await listRuns();
+      const rows0 = boardRows(findLeads(runs, agents), forYouByRun(runs), reviewByRun(runs));
       const idle = () => Object.entries(labels).find(([, l]) => l === IDLE_LABEL)?.[0];
-      if (s.slot && !labels[s.slot.block]) { log("slot lead left by other means", s.slot.block); s.slot = null; }
+      // Safety net: a move interrupted part way can leave a lead in a spare workstation window,
+      // or a temporary pane behind. Send such leads to their run session and close our temporary
+      // panes. Anything else in another window (say, one daily opened) is left alone.
+      const homeOf = (b) => rows0.find((r) => r.block === b)?.session_id;
+      const allLabels = Object.fromEntries(((await R.api("session.list_blocks", {}, ws)).blocks ?? []).map((b) => [b.block_id, b.label]));
+      for (const w of v.windows ?? []) {
+        if (w.window_id === win.window_id) continue;
+        const bs = R.windowBlocks(w);
+        const lead = bs.find((b) => homeOf(b));
+        try {
+          if (lead && bs.length === 1) { await R.api("session.transfer_window", { window_id: w.window_id, to_session_id: homeOf(lead), focus: false }, ws); log("stray lead sent home", lead); }
+          else if (!lead) for (const b of bs) if (allLabels[b] === "move-temp") { await exec("rex", ["block", "close", "-s", ws, b]); log("stray temp pane closed", b); }
+        } catch (e) { log("stray cleanup failed", e.message); }
+      }
+      for (const x of s.slots) if (!labels[x.block]) log("slot lead left by other means", x.block);
+      s.slots = s.slots.filter((x) => labels[x.block]);
       if (!s.noDaily && !Object.values(labels).includes(DAILY_LABEL)) {
         const slotBlock = Object.keys(labels).find((b) => b !== me);
         if (slotBlock) {
@@ -239,55 +296,66 @@ async function main() {
         }
       }
 
-      const agents = await listAgents();
-      const runs = await listRuns();
-      const rows = boardRows(findLeads(runs, agents), forYouByRun(runs), reviewByRun(runs));
+      const rows = rows0;
 
       s.held = holdLeads(s.held, rows);
+      const fresh = async () => Object.assign(labels, await labelsIn(ws, win.window_id));
+      const inCol = (b) => s.slots.some((x) => x.block === b);
       for (const q of takeRequests()) {
         try {
           if (q.pin) s.noDaily = false;
           if (q.next) {
-            const next = rows.find((r) => needsYou(r) && r.block !== s.slot?.block && r.agent);
-            if (next) q.bring = next.block; else ui.note = "nothing else needs you";
+            const next = rows.find((r) => needsYou(r) && r.agent && !inCol(r.block));
+            const here = rows.filter((r) => needsYou(r) && inCol(r.block));
+            if (next) q.bring = next.block;
+            else if (here.length) q.bring = here[turn++ % here.length].block;
+            else ui.note = "nothing needs you";
           }
           if (q.homeAll) {
-            if (s.slot) { await emptySlot(ws, s.slot); s.slot = null; }
+            for (const x of [...s.slots]) await removeFromSlots(ws, s, x.block);
+            await fresh();
             const d = Object.keys(labels).find((b) => labels[b] === DAILY_LABEL);
             if (d && s.daily?.origin) await R.sendHome(d, s.daily.origin, ws);
             s.noDaily = true;
             log("home-all");
           }
-          if (q.home && s.slot) { s.held = holdLeads(s.held, rows, s.slot.block); await emptySlot(ws, s.slot); s.slot = null; }
-          if (q.bring && q.bring !== s.slot?.block && q.bring !== me) {
-            if (s.slot) { s.held = holdLeads(s.held, rows, s.slot.block); await emptySlot(ws, s.slot); s.slot = null; Object.assign(labels, await labelsIn(ws, win.window_id)); }
-            const at = idle();
-            if (!at) throw new Error("no slot placeholder; press Cmd-Shift-H to repair");
-            s.slot = { block: q.bring, origin: await fillSlot(ws, q.bring, at, true), manual: true };
-            log("bring", q.bring);
-          } else if (q.bring && q.bring === s.slot?.block) await R.api("session.focus_block", { block_id: q.bring }, ws);
+          if (q.home) {
+            const b = q.block && inCol(q.block) ? q.block : s.slots[0]?.block;
+            if (b) { s.held = holdLeads(s.held, rows, b); await removeFromSlots(ws, s, b); log("home", b); }
+          }
+          if (q.bring && q.bring !== me) {
+            if (inCol(q.bring)) await R.api("session.focus_block", { block_id: q.bring }, ws);
+            else {
+              // Full column: the lead that has waited longest for nothing makes room.
+              if (s.slots.length >= MAX_SLOTS) {
+                const out = s.slots.find((x) => !rows.some((r) => r.block === x.block && needsYou(r))) ?? s.slots[0];
+                s.held = holdLeads(s.held, rows, out.block);
+                await removeFromSlots(ws, s, out.block);
+              }
+              await fresh();
+              (await addToSlots(ws, s, q.bring, labels, true, homeOf(q.bring))).manual = true;
+              log("bring", q.bring);
+            }
+          }
         } catch (e) { ui.note = e.message; log("request failed", e.message); }
       }
 
-      let typing = false;
-      if (s.slot) {
-        const c = await exec("rex", ["capture", "-s", ws, "-b", s.slot.block]);
-        typing = c.code === 0 && promptText(c.stdout) !== "";
+      const typing = {};
+      for (const x of s.slots) {
+        const c = await exec("rex", ["capture", "-s", ws, "-b", x.block]);
+        typing[x.block] = c.code === 0 && promptText(c.stdout) !== "";
       }
-      const plan = planSlot({ slot: s.slot, rows, typing, held: s.held });
-      if (plan.send || plan.pull) {
-        log("slot", "send", plan.send ?? "-", "pull", plan.pull ?? "-");
-        if (plan.send && s.slot) { await emptySlot(ws, s.slot); s.slot = null; Object.assign(labels, await labelsIn(ws, win.window_id)); }
-        if (plan.pull) {
-          const fresh = await labelsIn(ws, win.window_id);
-          const at = Object.entries(fresh).find(([, l]) => l === IDLE_LABEL)?.[0];
-          if (at) s.slot = { block: plan.pull, origin: await fillSlot(ws, plan.pull, at, true) };
-          else ui.note = "no slot placeholder; press Cmd-Shift-H to repair";
-        }
-      } else if (s.slot) s.slot = { ...s.slot, leftAt: plan.slot?.leftAt };
+      const plan = planSlots({ slots: s.slots, rows, typing, held: s.held });
+      if (plan.send.length || plan.pull.length) log("slots", "send", plan.send.join(",") || "-", "pull", plan.pull.join(",") || "-");
+      for (const b of plan.send) await removeFromSlots(ws, s, b);
+      s.slots = s.slots.map((x) => { const p = plan.slots.find((y) => y.block === x.block); return p ? { ...p, origin: x.origin } : x; });
+      for (const b of plan.pull) {
+        await fresh();
+        try { await addToSlots(ws, s, b, labels, false, homeOf(b)); } catch (e) { ui.note = e.message; log("pull failed", e.message); }
+      }
       save(s);
 
-      ui.slot = s.slot?.block ?? null;
+      ui.inSlots = new Set(s.slots.map((x) => x.block));
       const prev = ui.rows[ui.sel]?.run;
       ui.rows = rows;
       const i = rows.findIndex((r) => r.run === prev);
@@ -316,8 +384,8 @@ async function main() {
     else if (k === "k" || k === "\x1b[A") ui.sel = Math.max(ui.sel - 1, 0);
     else if (k === "r") pass();
     else if (row && (k === " " || k === "\x1b[C" || k === "\x1b[D")) {
-      if (!ui.closed.has(row.run) && k !== "\x1b[C") ui.closed.add(row.run);
-      else { ui.closed.delete(row.run); pass(); }
+      if (ui.open.has(row.run) && k !== "\x1b[C") ui.open.delete(row.run);
+      else { ui.open.add(row.run); pass(); }
     } else if (row && k === "\r") {
       if (row.agent) { request({ bring: row.block }); pass(); } else ui.note = "that lead's pane is closed";
     } else if (row && k === "o") {
@@ -347,7 +415,7 @@ async function main() {
 // ---------- CLI ----------
 const argv = process.argv.slice(2);
 const flag = (n) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : null; };
-if (argv.includes("--home")) request({ home: true });
+if (argv.includes("--home")) request({ home: true, block: flag("--home") });
 else if (argv.includes("--home-all")) request({ homeAll: true });
 else if (argv.includes("--next")) request({ next: true });
 else if (argv.includes("--pin")) request({ pin: true });

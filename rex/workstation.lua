@@ -4,7 +4,7 @@
 --   Cmd-Shift-H  go to the workstation; inside it, jump between daily and the slot
 --   Cmd-Shift-J  put the next orchestrator that needs you in the slot
 --   Cmd-Shift-B  focus the board
---   Cmd-W        on the slot, sends the lead home; on daily or the board, does nothing
+--   Cmd-W        on a lead in the slot column, sends it home; on daily or the board, does nothing
 
 local NODE = os.getenv("REX_CONFIG_NODE") or "node"
 local WS = os.getenv("REX_WORKSTATION_SESSION") or "workstation"
@@ -161,8 +161,10 @@ rex.action{
   name = "close_or_home", title = "Close (or Send Home from the Workstation)", category = "Workstation",
   run = function(ctx)
     if ctx.session_id and ctx.session_id == session_id(WS) and ctx.block_id then
-      local by, lead = ws_blocks(ctx.session_id)
-      if ctx.block_id == lead then node_ws("--home") end
+      local r = rex.call("session.list_blocks", { session_id = ctx.session_id })
+      for _, b in ipairs((r and r.blocks) or {}) do
+        if b.block_id == ctx.block_id and not FIXED[b.label] then node_ws("--home", ctx.block_id) end
+      end
       return true
     end
     rex.client.queue("client.close", {})

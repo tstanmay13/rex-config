@@ -26,7 +26,7 @@ function parked() {
   try {
     const d = JSON.parse(readFileSync(join(stateHome(), "workstation.json"), "utf8"));
     const out = {};
-    for (const x of [d.slot, d.daily]) if (x?.origin) out[x.block] = x.origin;
+    for (const x of [...(d.slots ?? [d.slot]), d.daily]) if (x?.origin) out[x.block] = x.origin;
     return out;
   } catch { return {}; }
 }
