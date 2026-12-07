@@ -60,7 +60,8 @@ const RANK = { perm: 0, ask: 1, turn: 2, working: 3, idle: 4, gone: 5 };
 
 // Does this lead need you? A prompt or a question always does, and so does anything the run
 // lists for you, even while the lead works: workers' messages wake it right after it asks you.
-export const needsYou = (row) => row.state === "perm" || row.state === "ask" || (row.state !== "gone" && row.forYou.length > 0);
+// A punted run (lib/punted.js) never needs you: it waits until you unpunt it.
+export const needsYou = (row) => !row.punted && (row.state === "perm" || row.state === "ask" || (row.state !== "gone" && row.forYou.length > 0));
 
 // What a lead is waiting on you for. Sending a lead home holds it until this changes: a new
 // prompt or question, or a changed For you list. A working lead's status updates don't count.
@@ -69,9 +70,10 @@ export const waitKey = (row) =>
 
 // The board: one row per lead, those needing you first (permission prompts, then questions,
 // then finished turns), oldest wait first; then the rest.
-export function boardRows(leads, forYou = {}, review = {}) {
-  const rows = leads.map((l) => ({ ...l, ...leadState(l.agent), forYou: forYou[l.run] ?? [], review: review[l.run] ?? [] }));
+export function boardRows(leads, forYou = {}, review = {}, punted = new Set()) {
+  const rows = leads.map((l) => ({ ...l, ...leadState(l.agent), forYou: forYou[l.run] ?? [], review: review[l.run] ?? [], punted: punted.has(l.run) }));
   return rows.sort((a, b) => {
+    if (a.punted !== b.punted) return a.punted ? 1 : -1; // punted runs sink to the bottom
     const na = needsYou(a) ? 0 : 1, nb = needsYou(b) ? 0 : 1;
     if (na !== nb) return na - nb;
     if (RANK[a.state] !== RANK[b.state]) return RANK[a.state] - RANK[b.state];
@@ -170,7 +172,8 @@ export function prLists(rows = []) {
     return { kind, pr: x.pr, url: x.url ?? null, what, unit: x.unit ?? "", run: r.run, short: r.short, block: r.block, notRequested };
   };
   return {
-    ready: rows.flatMap((r) => r.forYou.filter((x) => x.pr).map((x) => item(r, x, "ready"))),
+    // A punted run's PRs aren't ready for you until you unpunt it.
+    ready: rows.filter((r) => !r.punted).flatMap((r) => r.forYou.filter((x) => x.pr).map((x) => item(r, x, "ready"))),
     review: rows.flatMap((r) => r.review.filter((x) => x.pr).map((x) => item(r, x, "review"))),
   };
 }

@@ -109,6 +109,7 @@ The workstation is one Rex session where you talk to daily and answer every orch
 | Cmd-Shift-J | Put the next orchestrator that needs you in the slot. |
 | Cmd-Shift-G | Go to the run session of the lead selected on the board (to see its workers); Cmd-Shift-H comes back. Useful with Rex's sidebar hidden (Cmd-B). |
 | Cmd-Shift-B | Collapse the board to a strip, or open it again and focus it. |
+| `p` on a board row | Punt that run: it stays on the board, dimmed as "⏸ punted" (with "asking" or "N for you" if something is waiting), but never comes into the slot column, counts as needing you, or lists its PRs as ready, until you press `p` again. Kept in `~/.local/state/rex-config/punted.json`. |
 | Cmd-Alt-Arrows | Move focus between the columns (Rex). |
 | Cmd-Shift-Enter | Zoom the focused pane to the full window, and back (Rex). |
 | Cmd-W | On the slot, send the lead home. On daily or the board, nothing. Elsewhere it closes as usual. |

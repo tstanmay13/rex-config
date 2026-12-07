@@ -176,3 +176,22 @@ test("prLists: PRs ready for you and PRs in review, with the verb and number tak
   assert.deepEqual(ready.map((x) => [x.pr, x.what, x.short]), [["21539", "CLI Docker image", "cli"]]);
   assert.deepEqual(review.map((x) => [x.pr, x.what, x.notRequested]), [["20609", "Valkey idempotency — Platform", true]]);
 });
+
+test("a punted run stays on the board but never needs you, sinks, and isn't pulled into a slot", async () => {
+  const { prLists } = await import("../tui/workstation-model.js");
+  const leads = [
+    { run: "r-low", short: "low", block: "a", agent: agent("a", [rec("blocked", { kind: "question", t: 1 })]) },
+    { run: "r-other", short: "other", block: "b", agent: agent("b", [rec("working")]) },
+  ];
+  const forYou = { "r-low": [{ key: "merge", pr: "#1", ask: "Merge #1" }] };
+  const rows = boardRows(leads, forYou, {}, new Set(["r-low"]));
+  assert.deepEqual(rows.map((r) => [r.short, r.punted]), [["other", false], ["low", true]]);
+  assert.equal(needsYou(rows[1]), false);
+  // It's still asking and still has a PR for you, but nothing pulls it in or lists it as ready.
+  assert.deepEqual(planSlots({ slots: [], rows }).pull, []);
+  assert.deepEqual(prLists(rows).ready, []);
+  // Unpunted, it needs you again.
+  const back = boardRows(leads, forYou, {}, new Set());
+  assert.equal(needsYou(back[0]), true);
+  assert.deepEqual(planSlots({ slots: [], rows: back }).pull, ["a"]);
+});

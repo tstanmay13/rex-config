@@ -18,6 +18,7 @@
 // goes home when the next one needs the slot. The slot's origin is kept in workstation.json.
 
 import { readFileSync, writeFileSync, mkdirSync, renameSync, appendFileSync, watch, rmSync } from "node:fs";
+import { loadPunted, togglePunt } from "./lib/punted.js";
 import { join, dirname } from "node:path";
 import { spawn, execFile } from "node:child_process";
 import { stateHome, exec } from "./lib/host.js";
@@ -162,6 +163,7 @@ const ICON = {
   perm: [C.red, "!", "wants permission"], ask: [C.peach, "?", "asking you"], turn: [C.yellow, "⚑", "waiting on you"],
   working: [C.green, "●", "working"], idle: [C.dim, "○", "idle"], gone: [C.dim, "✗", "pane closed"],
   review: [C.blue, "◷", "in review"],
+  punted: [C.dim, "⏸", "punted"],
 };
 // A row's review lines: "#20609 … — Platform, required [U1]" shown as "U1: #20609 …".
 const reviewText = (x) => `${x.unit ? `${x.unit}: ` : ""}${x.ask}`;
@@ -188,12 +190,14 @@ function rowLines(r, ui, cols) {
   const need = needsYou(r);
   // Not waiting on you but on someone else's review: its own tag, never "needs you".
   const inReview = !need && r.review.length > 0 && r.state !== "working";
-  const [col, ic, word] = ICON[inReview ? "review" : r.state === "turn" && !r.forYou.length ? "idle" : r.state] ?? ICON.idle;
+  const [col, ic, word] = ICON[r.punted ? "punted" : inReview ? "review" : r.state === "turn" && !r.forYou.length ? "idle" : r.state] ?? ICON.idle;
   const here = ui.inSlots.has(r.block) ? `${C.mauve}▶ ` : "  ";
-  const right = need && r.since ? `${col}${ago(r.since)}` : inReview ? `${C.blue}in review` : `${C.dim}${r.state === "turn" ? "done" : word}`;
+  // Punted: say so, and whether something is waiting behind it (it won't come in by itself).
+  const behind = r.state === "perm" || r.state === "ask" ? "asking" : r.forYou.length ? `${r.forYou.length} for you` : "";
+  const right = r.punted ? `${C.dim}punted${behind ? ` · ${behind}` : ""}` : need && r.since ? `${col}${ago(r.since)}` : inReview ? `${C.blue}in review` : `${C.dim}${r.state === "turn" ? "done" : word}`;
   // Fit the plain name, not the coloured string: escape codes would count against the width.
   const lead = `${here}${col}${ic}${C.off} `;
-  const name = `${lead}${C.text}${C.bold}${fit(r.short, cols - vis(lead) - vis(right) - 3)}${C.off}`;
+  const name = `${lead}${r.punted ? C.dim : `${C.text}${C.bold}`}${fit(r.short, cols - vis(lead) - vis(right) - 3)}${C.off}`;
   const head = `${name}${" ".repeat(Math.max(1, cols - vis(name) - vis(right) - 1))}${right}${C.off}`;
   const lines = [head];
   // Folded (the default): just that line. Space opens what it waits on and its last message.
@@ -310,7 +314,7 @@ function render(ui) {
   for (const [i, l] of flat.slice(from, from + room)) { out.push(`${i === ui.sel ? C.sel : ""} ${l}`); ui.lineMap[out.length] = i; }
   while (out.length < rows - 1) out.push("");
   const note = ui.note ? `${C.yellow}${fit(ui.note, 50)}${C.off}  ` : "";
-  out.push(`${note}${C.dim}${cols >= 50 ? "double-click or ⏎ bring / open PR · space details · c collapse" : "2×click open · ␣ details · c hide"}${C.off}`);
+  out.push(`${note}${C.dim}${cols >= 50 ? "double-click or ⏎ bring / open PR · space details · p punt · c collapse" : "2×click open · ␣ details · p punt"}${C.off}`);
   process.stdout.write("\x1b[H" + out.slice(0, rows).map((l) => l + "\x1b[K" + C.off).join("\n"));
 }
 
@@ -346,7 +350,7 @@ async function main() {
       const labels = await labelsIn(ws, win.window_id);
       const agents = await listAgents();
       const runs = await listRuns();
-      const rows0 = boardRows(findLeads(runs, agents), forYouByRun(runs), reviewByRun(runs));
+      const rows0 = boardRows(findLeads(runs, agents), forYouByRun(runs), reviewByRun(runs), loadPunted());
       const idle = () => Object.entries(labels).find(([, l]) => l === IDLE_LABEL)?.[0];
       // Safety net: a move interrupted part way can leave a lead in a spare workstation window,
       // or a temporary pane behind. Send such leads to their run session and close our temporary
@@ -525,6 +529,13 @@ async function main() {
     else if (k === "k" || k === "\x1b[A") ui.sel = Math.max(ui.sel - 1, 0);
     else if (k === "r") pass();
     else if (k === "c") { request({ toggleBoard: true }); pass(); }
+    else if (row && k === "p") {
+      // Punt: it stays here, dimmed, but stops coming into the slot column until you unpunt it.
+      const now = togglePunt(row.run);
+      log(now ? "punted" : "unpunted", row.run);
+      ui.note = now ? `punted ${row.short}` : `unpunted ${row.short}`;
+      pass();
+    }
     else if (it?.pr && (k === "\r" || k === "o")) openPr(it.pr);
     else if (row && (k === " " || k === "\x1b[C" || k === "\x1b[D")) {
       if (ui.open.has(row.run) && k !== "\x1b[C") ui.open.delete(row.run);

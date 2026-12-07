@@ -15,6 +15,7 @@
 // Usage: node tui/yard.js   (the workstation opens it; q quits)
 
 import { execFile } from "node:child_process";
+import { loadPunted } from "./lib/punted.js";
 import { listAgents } from "./agents.js";
 import { listRuns } from "./runs.js";
 import { forYouByRun } from "./board-model.js";
@@ -111,7 +112,7 @@ const entries = () => everyone().map((m) => ({ address: m.address, session: who[
 async function poll() {
   try {
     const [runs, agents] = await Promise.all([listRuns(), listAgents()]);
-    herds = yardHerds(boardRows(findLeads(runs, agents), forYouByRun(runs)), agents);
+    herds = yardHerds(boardRows(findLeads(runs, agents), forYouByRun(runs), {}, loadPunted()), agents);
     picks = assign(entries());
   } catch { /* keep the last herds */ }
 }

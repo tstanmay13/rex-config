@@ -2,6 +2,7 @@
 // slot-idle.js: what the workstation's slot column shows when no orchestrator needs you: that
 // nothing does, how many agents are running, and each orchestrator with its workers.
 import { listAgents } from "./agents.js";
+import { loadPunted } from "./lib/punted.js";
 import { listRuns } from "./runs.js";
 import { forYouByRun, reviewByRun } from "./board-model.js";
 import { findLeads, boardRows, needsYou } from "./workstation-model.js";
@@ -29,7 +30,8 @@ function draw() {
     const inReview = !needsYou(r) && r.review.length && r.state !== "working";
     const icon = r.state === "working" ? `${C.green}●` : inReview ? `${C.blue}◷` : `${C.dim}○`;
     const ws = workersOf(r);
-    lines.push(`${icon}${C.off} ${C.text}${r.short}${C.off}${inReview ? `${C.blue}  in review` : ""}${C.off}`);
+    const tag = r.punted ? `${C.dim}  ⏸ punted` : inReview ? `${C.blue}  in review` : "";
+    lines.push(`${icon}${C.off} ${r.punted ? C.dim : C.text}${r.short}${C.off}${tag}${C.off}`);
     if (ws.length) {
       // Wrap the workers onto as many lines as the width needs.
       let line = "   ";
@@ -51,7 +53,7 @@ async function refresh() {
   try {
     const runs = await listRuns();
     agents = await listAgents();
-    rows = boardRows(findLeads(runs, agents), forYouByRun(runs), reviewByRun(runs));
+    rows = boardRows(findLeads(runs, agents), forYouByRun(runs), reviewByRun(runs), loadPunted());
   } catch {}
   draw();
 }
