@@ -195,3 +195,16 @@ test("a punted run stays on the board but never needs you, sinks, and isn't pull
   assert.equal(needsYou(back[0]), true);
   assert.deepEqual(planSlots({ slots: [], rows: back }).pull, ["a"]);
 });
+
+test("a focused lead whose turn ended leaves, even while a background task keeps it 'working'", async () => {
+  const { FOCUS_GRACE_MS, turnRunning } = await import("../tui/workstation-model.js");
+  const rows = [row("a", "working")]; // Claude's status stays working while a monitor runs
+  let p = planSlots({ slots: [{ block: "a" }], rows, focused: { a: true }, busy: { a: false }, now: 1000 });
+  assert.deepEqual(p.send, []);
+  assert.deepEqual(planSlots({ slots: p.slots, rows, focused: { a: true }, busy: { a: false }, now: 1000 + FOCUS_GRACE_MS }).send, ["a"]);
+  // Mid-turn it stays.
+  assert.deepEqual(planSlots({ slots: p.slots, rows, focused: { a: true }, busy: { a: true }, now: 10 * FOCUS_GRACE_MS }).send, []);
+  // The footer tells the two apart.
+  assert.equal(turnRunning("…\n❯ \n  ⏵⏵ auto mode on · 1 monitor · ← 7 agents\n\n"), false);
+  assert.equal(turnRunning("✻ Thinking…\n❯ \n  ⏵⏵ auto mode on · esc to interrupt · ← 7 agents\n"), true);
+});

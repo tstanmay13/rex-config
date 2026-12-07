@@ -91,13 +91,16 @@ export const FOCUS_GRACE_MS = 60_000;
 // that stops needing you leaves after GRACE_MS, so an empty column means nothing needs you.
 //   slots:  [{ block, leftAt?, manual? }]   typing: { block: true } when its prompt has text
 //   focused: { block: true } when its pane has keyboard focus
+//   busy:   { block: true } while a turn is running (its screen says "esc to interrupt"). A
+//           background task keeps Claude's status at working after the turn ends, so the
+//           status alone can't say whether it's still doing what you asked.
 //   held:   leads you sent home, see holdLeads()
 // A lead never leaves while you have text in its prompt (`typing`). A focused one stays while it
 // works (you probably just asked it something) and FOCUS_GRACE_MS after. One you brought in
 // yourself (manual) gets MANUAL_GRACE_MS, so you can talk to it, but it still leaves once
 // nothing needs you: an empty column always means nothing does.
 // Returns { send: [blocks], pull: [blocks], slots }.
-export function planSlots({ slots = [], rows = [], typing = {}, focused = {}, now = Date.now(), held = {}, max = MAX_SLOTS }) {
+export function planSlots({ slots = [], rows = [], typing = {}, focused = {}, busy = {}, now = Date.now(), held = {}, max = MAX_SLOTS }) {
   const live = new Set(rows.filter((r) => r.state !== "gone").map((r) => r.block));
   const waiting = rows.filter((r) => needsYou(r) && !(Object.hasOwn(held, r.block) && held[r.block] === waitKey(r))).map((r) => r.block);
   const keep = [], send = [];
@@ -105,7 +108,7 @@ export function planSlots({ slots = [], rows = [], typing = {}, focused = {}, no
     if (!live.has(s.block)) send.push(s.block);
     else if (waiting.includes(s.block)) keep.push({ block: s.block, origin: s.origin });
     else if (typing[s.block]) keep.push({ ...s, leftAt: undefined });
-    else if (focused[s.block] && rows.find((r) => r.block === s.block)?.state === "working") keep.push({ ...s, leftAt: undefined });
+    else if (focused[s.block] && (busy[s.block] ?? rows.find((r) => r.block === s.block)?.state === "working")) keep.push({ ...s, leftAt: undefined });
     else {
       const leftAt = s.leftAt ?? now;
       const grace = Math.max(GRACE_MS, s.manual ? MANUAL_GRACE_MS : 0, focused[s.block] ? FOCUS_GRACE_MS : 0);
@@ -118,6 +121,9 @@ export function planSlots({ slots = [], rows = [], typing = {}, focused = {}, no
 }
 
 // Text in Claude Code's prompt line, from a screen capture: "" when the prompt is empty.
+// Is a turn running? Claude Code's footer says "esc to interrupt" only then.
+export const turnRunning = (screen = "") => /esc to interrupt/.test(screen.trimEnd().split("\n").slice(-6).join("\n"));
+
 export function promptText(screen = "") {
   const lines = screen.split("\n");
   for (let i = lines.length - 1; i >= 0; i--) {

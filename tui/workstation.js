@@ -26,7 +26,7 @@ import { listAgents } from "./agents.js";
 import { listRuns, ROOTS } from "./runs.js";
 import { forYouByRun, reviewByRun } from "./board-model.js";
 import { tables } from "./lib/state.js";
-import { findLeads, boardRows, planSlots, holdLeads, prLists, MAX_SLOTS, needsYou, promptText, lastReply, ago } from "./workstation-model.js";
+import { findLeads, boardRows, planSlots, holdLeads, prLists, MAX_SLOTS, needsYou, promptText, turnRunning, lastReply, ago } from "./workstation-model.js";
 import * as R from "./rex-moves.js";
 
 const WS = process.env.REX_WORKSTATION_SESSION || "workstation";
@@ -455,13 +455,14 @@ async function main() {
         } catch (e) { ui.note = e.message; log("request failed", e.message); }
       }
 
-      const typing = {}, focused = {};
+      const typing = {}, focused = {}, busy = {};
       for (const x of s.slots) {
         const c = await exec("rex", ["capture", "-s", ws, "-b", x.block]);
         typing[x.block] = c.code === 0 && promptText(c.stdout) !== "";
         focused[x.block] = win.focused_block_id === x.block;
+        if (c.code === 0) busy[x.block] = turnRunning(c.stdout);
       }
-      const plan = planSlots({ slots: s.slots, rows, typing, focused, held: s.held });
+      const plan = planSlots({ slots: s.slots, rows, typing, focused, busy, held: s.held });
       if (plan.send.length || plan.pull.length) log("slots", "send", plan.send.join(",") || "-", "pull", plan.pull.join(",") || "-");
       for (const b of plan.send) await removeFromSlots(ws, s, b);
       s.slots = s.slots.map((x) => { const p = plan.slots.find((y) => y.block === x.block); return p ? { ...p, origin: x.origin } : x; });

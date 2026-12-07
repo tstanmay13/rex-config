@@ -9,3 +9,4 @@
 ## 2026-12-07: Focus is not presence
 - Rex leaves keyboard focus where you last clicked, so "pane has focus" stays true long after you've moved on. A slot rule that held a lead while focused kept a finished lead in the column indefinitely.
 - Rule: never treat a sticky UI state (focus, selection) as proof the user is still there. Give it a time limit counted from the last real change (the lead finishing), and keep only direct evidence (text in the prompt) as an indefinite hold.
+- Follow-up (same day): Claude's status record also stays "working" while a background monitor runs after the turn ended. "Still busy" must come from the turn itself (the footer's "esc to interrupt"), not the status record.
