@@ -3,8 +3,8 @@
 // kitty is not available or --ansi is passed.
 //
 // Frame extraction: uses ImageMagick to split GIFs into per-frame PNGs (cached
-// beside the GIF). Each frame is sent once with an image id (a=t, f=100, chunked base64
-// <= 4096, q=2) and then shown and moved with placements (a=p), never sent again.
+// beside the GIF). Kitty transmission uses a=T, f=100, chunked base64 <= 4096,
+// q=2, with placement ids so frames replace instead of stacking.
 
 import { execSync, execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
@@ -100,38 +100,43 @@ export function getFrameDelays(gifPath) {
 
 // --- Kitty graphics protocol ---
 
+let nextPlacementId = 1;
 
-// Images are sent once each, with an id, and then placed and moved by placement. Sending a
-// PNG without an id makes a new image every time, and nothing can delete it by id later, so
-// old frames pile up on screen.
+export function kittyDisplayPNG(pngPath, row, col, placementId) {
+  const data = readFileSync(pngPath);
+  const b64 = data.toString("base64");
 
-// Send a PNG and keep it as image `id`, without showing it.
-export function kittyTransmit(pngPath, id) {
-  const b64 = readFileSync(pngPath).toString("base64");
-  let out = "";
+  // Send in chunks
+  const chunks = [];
   for (let i = 0; i < b64.length; i += CHUNK_SIZE) {
-    const more = i + CHUNK_SIZE < b64.length ? 1 : 0;
-    out += i === 0
-      ? `\x1b_Ga=t,f=100,i=${id},q=2,m=${more};${b64.slice(i, i + CHUNK_SIZE)}\x1b\\`
-      : `\x1b_Gm=${more};${b64.slice(i, i + CHUNK_SIZE)}\x1b\\`;
+    chunks.push(b64.slice(i, i + CHUNK_SIZE));
   }
-  return out;
+
+  let out = "";
+  for (let i = 0; i < chunks.length; i++) {
+    const isLast = i === chunks.length - 1;
+    if (i === 0) {
+      // First chunk: include all parameters
+      out += `\x1b_Ga=T,f=100,q=2,p=${placementId},m=${isLast ? 0 : 1};${chunks[i]}\x1b\\`;
+    } else {
+      out += `\x1b_Gm=${isLast ? 0 : 1};${chunks[i]}\x1b\\`;
+    }
+  }
+
+  // Position cursor then write
+  return `\x1b[${row};${col}H${out}`;
 }
 
-// Show image `id` as placement `pid` with its top-left at row, col. C=1 keeps the cursor
-// where it is, so a placement near the bottom can't scroll the pane.
-export function kittyPlace(id, pid, row, col) {
-  return `\x1b[${row};${col}H\x1b_Ga=p,i=${id},p=${pid},C=1,q=2\x1b\\`;
+export function kittyDeletePlacement(placementId) {
+  return `\x1b_Ga=d,d=I,p=${placementId},q=2\x1b\\`;
 }
 
-// Remove placement `pid` of image `id`, keeping the image for later frames.
-export function kittyUnplace(id, pid) {
-  return `\x1b_Ga=d,d=i,i=${id},p=${pid},q=2\x1b\\`;
+export function kittyDeleteAll() {
+  return `\x1b_Ga=d,d=a,q=2\x1b\\`;
 }
 
-// Remove every placement and free every image.
-export function kittyFreeAll() {
-  return `\x1b_Ga=d,d=A,q=2\x1b\\`;
+export function allocPlacementId() {
+  return nextPlacementId++;
 }
 
 // --- Half-block fallback rendering ---
