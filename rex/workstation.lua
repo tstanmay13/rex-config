@@ -3,6 +3,7 @@
 -- moves into the slot, live, and you answer it there; workers never move.
 --   Cmd-Shift-H  go to the workstation; inside it, jump between daily and the slot
 --   Cmd-Shift-J  put the next orchestrator that needs you in the slot
+--   Cmd-Shift-G  go to the run session of the lead selected on the board
 --   Cmd-Shift-B  collapse the board to a thin strip, or open it again (and focus it)
 --   Cmd-W        on a lead in the slot column, sends it home; on daily or the board, does nothing
 
@@ -171,7 +172,20 @@ rex.action{
   end,
 }
 
+rex.action {
+  name = "workstation_go_run", title = "Go to the Selected Orchestrator's Session", category = "Workstation",
+  description = "Open the run session of the lead selected on the board; Cmd-Shift-H comes back.",
+  run = function(ctx)
+    local r = rex.exec({ NODE, REX_CONFIG_REPO .. "/tui/workstation.js", "--selected" }, { cwd = REX_CONFIG_REPO, timeout = 10 })
+    local id = r and r.ok and r.stdout:gsub("%s+$", "") or ""
+    if id == "" then return false end
+    rex.client.queue("session.select", { session_id = id })
+    return true
+  end,
+}
+
 rex.bind("cmd+shift+h", "workstation_toggle")
+rex.bind("cmd+shift+g", "workstation_go_run")
 rex.bind("cmd+shift+j", "workstation_next")
 rex.bind("cmd+shift+b", "workstation_board")
 rex.bind("cmd+w", "close_or_home")

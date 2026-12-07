@@ -107,6 +107,7 @@ The workstation is one Rex session where you talk to daily and answer every orch
 | --- | --- |
 | Cmd-Shift-H | Go to the workstation. Inside it, jump between daily and the slot. |
 | Cmd-Shift-J | Put the next orchestrator that needs you in the slot. |
+| Cmd-Shift-G | Go to the run session of the lead selected on the board (to see its workers); Cmd-Shift-H comes back. Useful with Rex's sidebar hidden (Cmd-B). |
 | Cmd-Shift-B | Collapse the board to a strip, or open it again and focus it. |
 | Cmd-Alt-Arrows | Move focus between the columns (Rex). |
 | Cmd-Shift-Enter | Zoom the focused pane to the full window, and back (Rex). |

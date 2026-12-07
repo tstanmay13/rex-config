@@ -268,7 +268,18 @@ function renderThin(ui, cols, rows) {
   process.stdout.write("\x1b[H" + out.slice(0, rows).map((l) => fit(l, cols + 20) + "\x1b[K" + C.off).join("\n"));
 }
 
+// The selected lead's run session, for Cmd-Shift-G (workstation.lua asks with --selected).
+const SELECTED = () => join(stateHome(), "workstation-selected");
+let lastSelected = null;
+function rememberSelected(ui) {
+  const it = boardItems(ui)[ui.sel];
+  const r = it?.lead ?? ui.rows.find((x) => x.run === it?.pr?.run);
+  const id = r?.session_id ?? "";
+  if (id !== lastSelected) { lastSelected = id; try { writeFileSync(SELECTED(), id); } catch {} }
+}
+
 function render(ui) {
+  rememberSelected(ui);
   const cols = process.stdout.columns || 60;
   const rows = process.stdout.rows || 20;
   if (ui.collapsed || cols < 24) return renderThin(ui, cols, rows);
@@ -552,5 +563,6 @@ else if (argv.includes("--home-all")) request({ homeAll: true });
 else if (argv.includes("--next")) request({ next: true });
 else if (argv.includes("--pin")) request({ pin: true });
 else if (argv.includes("--toggle-board")) request({ toggleBoard: true });
+else if (argv.includes("--selected")) { try { process.stdout.write(readFileSync(SELECTED(), "utf8")); } catch {} }
 else if (flag("--bring")) request({ bring: flag("--bring") });
 else await main();
