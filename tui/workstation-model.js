@@ -148,3 +148,20 @@ export function holdLeads(held = {}, rows = [], block = null) {
   if (block && block in since) out[block] = since[block];
   return out;
 }
+
+// The board's two PR lists: PRs you can act on now (a For you item naming a PR) and PRs waiting
+// on someone else's review. `what` drops the verb and the number, which the board shows apart.
+export function prLists(rows = []) {
+  const item = (r, x, kind) => {
+    const notRequested = /\(not requested yet\)/i.test(x.ask ?? "");
+    const what = String(x.ask ?? x.key ?? "")
+      .replace(/\s*\(not requested yet\)/i, "")
+      .replace(/^.*?#\d+\s*(?:[—–-]\s*)?/, "")
+      .trim();
+    return { kind, pr: x.pr, url: x.url ?? null, what, unit: x.unit ?? "", run: r.run, short: r.short, block: r.block, notRequested };
+  };
+  return {
+    ready: rows.flatMap((r) => r.forYou.filter((x) => x.pr).map((x) => item(r, x, "ready"))),
+    review: rows.flatMap((r) => r.review.filter((x) => x.pr).map((x) => item(r, x, "review"))),
+  };
+}

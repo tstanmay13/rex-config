@@ -3,7 +3,7 @@
 -- moves into the slot, live, and you answer it there; workers never move.
 --   Cmd-Shift-H  go to the workstation; inside it, jump between daily and the slot
 --   Cmd-Shift-J  put the next orchestrator that needs you in the slot
---   Cmd-Shift-B  focus the board
+--   Cmd-Shift-B  collapse the board to a thin strip, or open it again (and focus it)
 --   Cmd-W        on a lead in the slot column, sends it home; on daily or the board, does nothing
 
 local NODE = os.getenv("REX_CONFIG_NODE") or "node"
@@ -143,13 +143,12 @@ rex.action{
 }
 
 rex.action{
-  name = "workstation_board", title = "Focus the Workstation Board", category = "Workstation",
+  name = "workstation_board", title = "Collapse or Open the Workstation Board", category = "Workstation",
   run = function(ctx)
     local id = session_id(WS)
     if not id then return false end
     if ctx.session_id ~= id then rex.client.queue("session.select", { session_id = id }) end
-    local by = ws_blocks(id)
-    if by.board then rex.call("session.focus_block", { session_id = id, block_id = by.board }) end
+    node_ws("--toggle-board") -- the board resizes itself, and takes focus when it opens
     return true
   end,
 }

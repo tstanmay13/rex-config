@@ -24,7 +24,7 @@ import { stateHome, exec } from "./lib/host.js";
 import { listAgents } from "./agents.js";
 import { listRuns, ROOTS } from "./runs.js";
 import { forYouByRun, reviewByRun } from "./board-model.js";
-import { findLeads, boardRows, planSlots, holdLeads, MAX_SLOTS, needsYou, promptText, lastReply, ago } from "./workstation-model.js";
+import { findLeads, boardRows, planSlots, holdLeads, prLists, MAX_SLOTS, needsYou, promptText, lastReply, ago } from "./workstation-model.js";
 import * as R from "./rex-moves.js";
 
 const WS = process.env.REX_WORKSTATION_SESSION || "workstation";
@@ -39,7 +39,8 @@ const IDLE_LABEL = "slot-idle";
 const DAILY = process.env.REX_DAILY_SESSION || "giga-orch";
 const DAILY_WINDOW = process.env.REX_DAILY_WINDOW || "daily";
 const DAILY_LABEL = "daily";
-const LEFT = 0.74; // daily and the slot share this much of the width, evenly; the board gets the rest
+const LEFT = 0.78; // daily and the slot share this much of the width, evenly; the board gets the rest
+const THIN = 9; // the collapsed board's width in columns
 function log(...a) { try { appendFileSync(LOG(), `${new Date().toISOString()} ${a.join(" ")}\n`); } catch {} }
 
 // ---------- state ----------
@@ -139,7 +140,7 @@ async function pinDaily(ws, s, slotBlock, board) {
   if (!block) return;
   const origin = await R.pullIn(block, { hostSession: ws, anchor: slotBlock, direction: "horizontal", side: "before", ratio: 0.5 });
   await R.api("session.set_block_label", { block_id: block, label: DAILY_LABEL }, ws);
-  await R.api("session.resize_pane", { before_block_id: slotBlock, after_block_id: board, direction: "horizontal", ratio: LEFT }, ws)
+  await R.api("session.resize_pane", { before_block_id: slotBlock, after_block_id: board, direction: "horizontal", ratio: s.boardRatio ?? LEFT }, ws)
     .catch((e) => log("resize failed", e.message));
   s.daily = { block, origin };
   log("pinned daily", block);
@@ -186,23 +187,12 @@ function rowLines(r, ui, cols) {
   const lead = `${here}${col}${ic}${C.off} `;
   const name = `${lead}${C.text}${C.bold}${fit(r.short, cols - vis(lead) - vis(right) - 3)}${C.off}`;
   const head = `${name}${" ".repeat(Math.max(1, cols - vis(name) - vis(right) - 1))}${right}${C.off}`;
-  const first = r.forYou[0];
-  const what = r.state === "perm" || r.state === "ask" ? r.text || word
-    : first ? `${first.unit ? `${first.unit}: ` : ""}${first.ask || first.key}${r.forYou.length > 1 ? `  (+${r.forYou.length - 1} more)` : ""}`
-    : r.review.length ? reviewText(r.review[0]) + (r.review.length > 1 ? `  (+${r.review.length - 1} more)` : "")
-    : r.agent?.title || word;
-  const lines = [head, `    ${need ? C.sub : C.dim}${fit(String(what).replace(/\s+/g, " "), cols - 5)}${C.off}`];
+  const lines = [head];
+  // Folded (the default): just that line. Space opens what it waits on and its last message.
+  if (!ui.open.has(r.run)) return lines;
   const ctx = ui.ctx[r.run];
   const w = cols - 8; // 6 columns of indent, plus margin for a leading space kept by wrap()
-  // Folded (the default): the recap, at most two lines. Space opens the rest.
-  if (!ui.open.has(r.run)) {
-    if (ctx?.recap) {
-      const rl = wrap(ctx.recap, w);
-      for (const [i, l] of rl.slice(0, 2).entries()) lines.push(`    ${C.ital}${C.dim}${i === 1 && rl.length > 2 ? fit(l, w - 1) + "…" : l}${C.off}`);
-    }
-    lines.push("");
-    return lines;
-  }
+  if (r.state === "perm" || r.state === "ask") for (const l of wrap(r.text || word, w)) lines.push(`      ${C.peach}${l}${C.off}`);
   const sec = (t) => lines.push(`    ${C.mauve}${t}${C.off}`);
   if (ctx?.recap) { sec("Where it stands"); for (const l of wrap(ctx.recap, w)) lines.push(`      ${C.ital}${C.sub}${l}${C.off}`); }
   if (r.forYou.length) {
@@ -222,30 +212,70 @@ function rowLines(r, ui, cols) {
   return lines;
 }
 
+// One PR line: "#21539  CLI Docker image          cli-signing-brew".
+function prLine(x, cols) {
+  const num = `${x.kind === "ready" ? C.yellow : C.blue}#${x.pr}${C.off}`;
+  const tag = x.notRequested ? `${C.peach}not requested ` : "";
+  // A narrow board keeps the PR's title and drops the lead's name.
+  const right = `${tag}${C.dim}${cols >= 70 ? x.short : ""}`;
+  const room = cols - vis(num) - vis(right) - 6;
+  const what = `${C.text}${fit(x.what || x.unit, Math.max(4, room))}${C.off}`;
+  const left = `  ${num}  ${what}`;
+  return `${left}${" ".repeat(Math.max(1, cols - vis(left) - vis(right) - 1))}${right}${C.off}`;
+}
+
+// What the board lists, in order, each selectable: the leads, then the PRs.
+function boardItems(ui) {
+  const prs = prLists(ui.rows);
+  return [
+    ...ui.rows.map((r) => ({ key: `lead:${r.run}`, lead: r })),
+    ...prs.ready.map((x) => ({ key: `pr:${x.pr}`, pr: x, head: "PRS READY FOR YOU", col: C.yellow })),
+    ...prs.review.map((x) => ({ key: `pr:${x.pr}`, pr: x, head: "PRS IN REVIEW", col: C.blue })),
+  ];
+}
+
+// Collapsed: a strip a few columns wide with the counts. Cmd-Shift-B or c opens it again.
+function renderThin(ui, cols, rows) {
+  const prs = prLists(ui.rows);
+  const n = ui.rows.filter(needsYou).length;
+  const out = ["", n ? `${C.peach}${C.bold} ⚑ ${n}` : `${C.green} ✓`, ""];
+  if (prs.ready.length) out.push(`${C.yellow} ⇡ ${prs.ready.length}`);
+  if (prs.review.length) out.push(`${C.blue} ◷ ${prs.review.length}`);
+  while (out.length < rows - 1) out.push("");
+  out.push(`${C.dim} ⌘⇧B`);
+  process.stdout.write("\x1b[H" + out.slice(0, rows).map((l) => fit(l, cols + 20) + "\x1b[K" + C.off).join("\n"));
+}
+
 function render(ui) {
   const cols = process.stdout.columns || 60;
   const rows = process.stdout.rows || 20;
+  if (ui.collapsed || cols < 24) return renderThin(ui, cols, rows);
   const waiting = ui.rows.filter(needsYou).length;
   const title = `${C.mauve}${C.bold} ORCHESTRATORS${C.off}`;
-  const reviewing = ui.rows.filter((r) => !needsYou(r) && r.review.length).length;
-  const count = [waiting ? `${C.peach}${waiting} need${waiting === 1 ? "s" : ""} you` : `${C.green}nothing needs you`,
-    reviewing ? `${C.blue}${reviewing} in review` : ""].filter(Boolean).join(`${C.dim} · `);
+  const count = waiting ? `${C.peach}${waiting} need${waiting === 1 ? "s" : ""} you` : `${C.green}nothing needs you`;
   const out = [`${title}${" ".repeat(Math.max(1, cols - vis(title) - vis(count) - 1))}${count}${C.off}`, `${C.dim}${"─".repeat(cols)}${C.off}`];
   if (!ui.rows.length) out.push(`${C.dim} No orchestrator has recorded its Rex session yet (orchestrate 0.1.7).${C.off}`);
-  // Lay out every row, then scroll so the selected row's top is visible.
-  const blocks = ui.rows.map((r) => rowLines(r, ui, cols - 1));
+  // Lay out every item, with a heading before each PR list, then scroll so the selected
+  // item's top is visible.
+  const items = boardItems(ui);
+  const blocks = [];
+  let last = null;
+  for (const [i, it] of items.entries()) {
+    if (it.head && it.head !== last) blocks.push([null, ["", ` ${it.col}${C.bold}${it.head}${C.off}`]]);
+    last = it.head ?? last;
+    blocks.push([i, it.lead ? rowLines(it.lead, ui, cols - 1) : [prLine(it.pr, cols - 1)]]);
+  }
+  const flat = blocks.flatMap(([i, ls]) => ls.map((l) => [i, l]));
   const room = rows - out.length - 1;
-  let top = 0;
-  for (let i = 0; i < ui.sel; i++) top += blocks[i].length;
-  const selLen = blocks[ui.sel]?.length ?? 0;
-  const flat = blocks.flatMap((b, i) => b.map((l) => [i, l]));
-  // Scroll just enough that the selected row ends on screen; a row taller than the screen
+  const top = flat.findIndex(([i]) => i === ui.sel);
+  const selLen = flat.filter(([i]) => i === ui.sel).length;
+  // Scroll just enough that the selected item ends on screen; one taller than the screen
   // shows from its top.
-  const from = Math.max(0, Math.min(top, top + selLen - room));
+  const from = Math.max(0, Math.min(Math.max(0, top), top + selLen - room));
   for (const [i, l] of flat.slice(from, from + room)) out.push(`${i === ui.sel ? C.sel : ""} ${l}`);
   while (out.length < rows - 1) out.push("");
   const note = ui.note ? `${C.yellow}${fit(ui.note, 50)}${C.off}  ` : "";
-  out.push(`${note}${C.dim}⏎ bring here · space details · o open PR · r refresh${C.off}`);
+  out.push(`${note}${C.dim}${cols >= 50 ? "⏎ bring / open PR · space details · c collapse" : "⏎ open · ␣ details · c hide"}${C.off}`);
   process.stdout.write("\x1b[H" + out.slice(0, rows).map((l) => l + "\x1b[K" + C.off).join("\n"));
 }
 
@@ -255,13 +285,13 @@ async function main() {
   if (!me) { console.error("workstation.js runs inside the workstation's board pane (REX_BLOCK is unset)."); process.exit(1); }
   mkdirSync(stateHome(), { recursive: true });
   writeFileSync(PIDFILE(), String(process.pid));
-  const ui = { rows: [], sel: 0, open: new Set(), ctx: {}, inSlots: new Set(), note: "" };
+  const ui = { rows: [], sel: 0, open: new Set(), ctx: {}, inSlots: new Set(), note: "", collapsed: !!load().collapsed };
   let turn = 0; // Cmd-Shift-J rotates through the leads already in the column
   let busy = false, again = false;
 
   async function context(rows) {
     for (const r of rows) {
-      if (!r.agent) continue; // every row shows its recap; open rows also the last message
+      if (!r.agent || !ui.open.has(r.run)) continue; // only open rows show their last message
       const c = await exec("rex", ["capture", "-s", r.agent.space, "-b", r.block, "--unwrap"]);
       if (c.code === 0) ui.ctx[r.run] = lastReply(c.stdout, 60);
     }
@@ -315,6 +345,19 @@ async function main() {
       for (const q of takeRequests()) {
         try {
           if (q.pin) s.noDaily = false;
+          if (q.toggleBoard) {
+            // The board's column: LEFT of the width goes to daily and the slot, or all but
+            // THIN columns when collapsed. Estimate the window's width from the board's own.
+            const cols = process.stdout.columns || 60;
+            const total = cols / (1 - (s.boardRatio ?? LEFT));
+            s.collapsed = !s.collapsed;
+            s.boardRatio = s.collapsed ? Math.min(0.97, 1 - THIN / total) : LEFT;
+            const left = Object.keys(labels).find((b) => b !== me);
+            if (left) await R.api("session.resize_pane", { before_block_id: left, after_block_id: me, direction: "horizontal", ratio: s.boardRatio }, ws);
+            if (!s.collapsed) await R.api("session.focus_block", { block_id: me }, ws).catch(() => {});
+            ui.collapsed = s.collapsed;
+            log(s.collapsed ? "board collapsed" : "board expanded");
+          }
           if (q.next) {
             const next = rows.find((r) => needsYou(r) && r.agent && !inCol(r.block));
             const here = rows.filter((r) => needsYou(r) && inCol(r.block));
@@ -367,10 +410,11 @@ async function main() {
       save(s);
 
       ui.inSlots = new Set(s.slots.map((x) => x.block));
-      const prev = ui.rows[ui.sel]?.run;
+      const prev = boardItems(ui)[ui.sel]?.key;
       ui.rows = rows;
-      const i = rows.findIndex((r) => r.run === prev);
-      ui.sel = i >= 0 ? i : Math.min(ui.sel, Math.max(0, rows.length - 1));
+      const items = boardItems(ui);
+      const i = items.findIndex((x) => x.key === prev);
+      ui.sel = i >= 0 ? i : Math.min(ui.sel, Math.max(0, items.length - 1));
       await context(rows);
     } catch (e) {
       ui.note = String(e.message ?? e);
@@ -388,12 +432,17 @@ async function main() {
   process.stdin.resume();
   process.stdin.on("data", (d) => {
     const k = d.toString();
-    const row = ui.rows[ui.sel];
+    const items = boardItems(ui);
+    const it = items[ui.sel];
+    const row = it?.lead;
     ui.note = "";
     if (k === "\x03" || k === "q") { restore(); rmSync(PIDFILE(), { force: true }); process.exit(0); }
-    if (k === "j" || k === "\x1b[B") ui.sel = Math.min(ui.sel + 1, ui.rows.length - 1);
+    const openPr = (x) => execFile("open", [x.url ?? `https://github.com/search?q=${x.pr}&type=pullrequests`]);
+    if (k === "j" || k === "\x1b[B") ui.sel = Math.min(ui.sel + 1, items.length - 1);
     else if (k === "k" || k === "\x1b[A") ui.sel = Math.max(ui.sel - 1, 0);
     else if (k === "r") pass();
+    else if (k === "c") { request({ toggleBoard: true }); pass(); }
+    else if (it?.pr && (k === "\r" || k === "o")) openPr(it.pr);
     else if (row && (k === " " || k === "\x1b[C" || k === "\x1b[D")) {
       if (ui.open.has(row.run) && k !== "\x1b[C") ui.open.delete(row.run);
       else { ui.open.add(row.run); pass(); }
@@ -401,7 +450,7 @@ async function main() {
       if (row.agent) { request({ bring: row.block }); pass(); } else ui.note = "that lead's pane is closed";
     } else if (row && k === "o") {
       const x = [...row.forYou, ...row.review].find((f) => f.url || f.pr);
-      if (x) execFile("open", [x.url ?? `https://github.com/search?q=${x.pr}&type=pullrequests`]);
+      if (x) openPr(x);
       else ui.note = "no PR listed for you on this run";
     }
     render(ui);
@@ -430,5 +479,6 @@ if (argv.includes("--home")) request({ home: true, block: flag("--home") });
 else if (argv.includes("--home-all")) request({ homeAll: true });
 else if (argv.includes("--next")) request({ next: true });
 else if (argv.includes("--pin")) request({ pin: true });
+else if (argv.includes("--toggle-board")) request({ toggleBoard: true });
 else if (flag("--bring")) request({ bring: flag("--bring") });
 else await main();

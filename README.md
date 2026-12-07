@@ -98,19 +98,19 @@ The workstation is one Rex session where you talk to daily and answer every orch
 
 - **Left, daily.** giga-orch's `daily` pane, pinned here, live. If it's missing, the board pulls it back in.
 - **Middle, the slot.** When an orchestrator (run lead) needs you, its live pane moves in and you answer it there. When you've answered and another lead is waiting, it goes home after 15 seconds and the next one moves in. It never moves while you have text in its prompt. Workers never move.
-- **Right, the board** (`tui/workstation.js`). One row per orchestrator, most urgent first: `?` a question or permission prompt, `⚑` "for you" items, `●` working, `▶` the one in the slot. Space expands a row: where the run stands, every "for you" item, and the lead's last message.
+- **Right, the board** (`tui/workstation.js`). One line per orchestrator, most urgent first: `?` a question or permission prompt, `⚑` "for you" items, `◷` waiting on someone else's review, `●` working, `▶` in the slot. Below them, two PR lists: **PRs ready for you** (a "for you" item naming a PR) and **PRs in review** (the runs' `## Waiting on review`, marked `not requested` until the review is requested). Space opens a lead's details: what it asks, its "for you" items and its last message. The board collapses to a strip a few columns wide that shows only the counts.
 
 | Key | What it does |
 | --- | --- |
 | Cmd-Shift-H | Go to the workstation. Inside it, jump between daily and the slot. |
 | Cmd-Shift-J | Put the next orchestrator that needs you in the slot. |
-| Cmd-Shift-B | Focus the board. |
+| Cmd-Shift-B | Collapse the board to a strip, or open it again and focus it. |
 | Cmd-Alt-Arrows | Move focus between the columns (Rex). |
 | Cmd-Shift-Enter | Zoom the focused pane to the full window, and back (Rex). |
 | Cmd-W | On the slot, send the lead home. On daily or the board, nothing. Elsewhere it closes as usual. |
-| Board: j/k, Space, Enter, o | Move, expand context, bring that lead into the slot, open its PR. |
+| Board: j/k, Space, Enter, o, c | Move, open a lead's details, bring that lead into the slot (on a PR: open it), open its PR, collapse. |
 
-A lead you send home stays home until it reports a new status. Leads address their own run session with `-s <session_id>` from `state.md` (orchestrate 0.1.6+), so they keep reaching their workers from the slot. daily is now in the workstation session, so a `rex` command daily runs without `-s` acts on the workstation, not giga-orch.
+A lead you send home stays home until what it waits on changes: a new question, or a changed "for you" list. Leads address their own run session with `-s <session_id>` from `state.md` (orchestrate 0.1.6+), so they keep reaching their workers from the slot. daily is now in the workstation session, so a `rex` command daily runs without `-s` acts on the workstation, not giga-orch.
 
 **Workstreams.** Each orchestrate run lives in its own Rex session named after it, with its lead in a window called `lead` and each worker in a window labelled with its unit id, `verifier` or `runner`. The lead opens those worker windows itself (orchestrate 0.1.6+). `ws` (`tui/ws.js`, linked to `~/.local/bin/ws`) starts and ends them, so daily can do it for you:
 

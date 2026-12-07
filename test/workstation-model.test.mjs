@@ -146,3 +146,14 @@ test("a lead with something for you needs you even while a worker's message has 
   assert.deepEqual(planSlots({ rows: changed, held: holdLeads(held, changed) }).pull, ["b:w"]);
   assert.equal(needsYou({ ...rows[0], state: "gone" }), false);
 });
+
+test("prLists: PRs ready for you and PRs in review, with the verb and number taken off", async () => {
+  const { prLists } = await import("../tui/workstation-model.js");
+  const rows = [
+    { run: "r1", short: "cli", block: "b1", forYou: [{ pr: "21539", ask: "Merge #21539 — CLI Docker image", unit: "U6" }, { pr: null, ask: "Run the push" }], review: [] },
+    { run: "r2", short: "idem", block: "b2", forYou: [], review: [{ pr: "20609", ask: "#20609 Valkey idempotency — Platform (not requested yet)", unit: "U1", url: null }] },
+  ];
+  const { ready, review } = prLists(rows);
+  assert.deepEqual(ready.map((x) => [x.pr, x.what, x.short]), [["21539", "CLI Docker image", "cli"]]);
+  assert.deepEqual(review.map((x) => [x.pr, x.what, x.notRequested]), [["20609", "Valkey idempotency — Platform", true]]);
+});
