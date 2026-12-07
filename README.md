@@ -108,7 +108,7 @@ The workstation is one Rex session where you talk to daily and answer every orch
 | Cmd-Alt-Arrows | Move focus between the columns (Rex). |
 | Cmd-Shift-Enter | Zoom the focused pane to the full window, and back (Rex). |
 | Cmd-W | On the slot, send the lead home. On daily or the board, nothing. Elsewhere it closes as usual. |
-| Board: j/k, Space, Enter, o, c | Move, open a lead's details, bring that lead into the slot (on a PR: open it), open its PR, collapse. |
+| Board: j/k or the wheel, click, double-click or Enter, Space, o, c | Move, select, bring that lead into the slot (on a PR: open it), open a lead's details, open its PR, collapse. |
 
 A lead you send home stays home until what it waits on changes: a new question, or a changed "for you" list. Leads address their own run session with `-s <session_id>` from `state.md` (orchestrate 0.1.6+), so they keep reaching their workers from the slot. daily is now in the workstation session, so a `rex` command daily runs without `-s` acts on the workstation, not giga-orch.
 

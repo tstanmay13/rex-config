@@ -253,6 +253,7 @@ function boardItems(ui) {
 
 // Collapsed: a strip a few columns wide with the counts. Cmd-Shift-B or c opens it again.
 function renderThin(ui, cols, rows) {
+  ui.lineMap = [];
   const prs = prLists(ui.rows);
   const n = ui.rows.filter(needsYou).length;
   const out = ["", n ? `${C.peach}${C.bold} ⚑ ${n}` : `${C.green} ✓`, ""];
@@ -289,10 +290,12 @@ function render(ui) {
   // Scroll just enough that the selected item ends on screen; one taller than the screen
   // shows from its top.
   const from = Math.max(0, Math.min(Math.max(0, top), top + selLen - room));
-  for (const [i, l] of flat.slice(from, from + room)) out.push(`${i === ui.sel ? C.sel : ""} ${l}`);
+  // Which item each screen row shows, for mouse clicks (screen rows count from 1).
+  ui.lineMap = [];
+  for (const [i, l] of flat.slice(from, from + room)) { out.push(`${i === ui.sel ? C.sel : ""} ${l}`); ui.lineMap[out.length] = i; }
   while (out.length < rows - 1) out.push("");
   const note = ui.note ? `${C.yellow}${fit(ui.note, 50)}${C.off}  ` : "";
-  out.push(`${note}${C.dim}${cols >= 50 ? "⏎ bring / open PR · space details · c collapse" : "⏎ open · ␣ details · c hide"}${C.off}`);
+  out.push(`${note}${C.dim}${cols >= 50 ? "double-click or ⏎ bring / open PR · space details · c collapse" : "2×click open · ␣ details · c hide"}${C.off}`);
   process.stdout.write("\x1b[H" + out.slice(0, rows).map((l) => l + "\x1b[K" + C.off).join("\n"));
 }
 
@@ -450,12 +453,31 @@ async function main() {
     }
   }
 
-  process.stdout.write("\x1b[?1049h\x1b[?25l\x1b[?7l");
-  const restore = () => process.stdout.write("\x1b[?7h\x1b[?25h\x1b[?1049l");
+  // Mouse: click reports in SGR form (1000 + 1006). Click selects, double-click acts like Enter.
+  process.stdout.write("\x1b[?1049h\x1b[?25l\x1b[?7l\x1b[?1000h\x1b[?1006h");
+  const restore = () => process.stdout.write("\x1b[?1000l\x1b[?1006l\x1b[?7h\x1b[?25h\x1b[?1049l");
+  let lastClick = { i: -1, t: 0 };
   if (process.stdin.isTTY) process.stdin.setRawMode(true);
   process.stdin.resume();
   process.stdin.on("data", (d) => {
-    const k = d.toString();
+    let k = d.toString();
+    const m = /^\x1b\[<(\d+);(\d+);(\d+)([Mm])$/.exec(k);
+    if (m) {
+      const [btn, row, press] = [+m[1], +m[3], m[4] === "M"];
+      if (btn === 64 || btn === 65) k = btn === 64 ? "k" : "j"; // the wheel moves the selection
+      else if (btn !== 0 || !press) return;
+      else if (ui.collapsed) { request({ toggleBoard: true }); pass(); return; } // a click opens the strip
+      else {
+        const i = ui.lineMap?.[row];
+        if (i == null) return;
+        const now = Date.now();
+        const double = lastClick.i === i && now - lastClick.t < 450;
+        lastClick = double ? { i: -1, t: 0 } : { i, t: now };
+        ui.sel = i;
+        if (!double) { render(ui); return; }
+        k = "\r";
+      }
+    }
     const items = boardItems(ui);
     const it = items[ui.sel];
     const row = it?.lead;
