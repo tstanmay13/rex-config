@@ -30,6 +30,10 @@ function log(...a) {
 const RECENT_FOCUS_MS = 90_000; // a pane you moved to in the last 90s doesn't move under you
 const POLL_MS = 10_000;
 const DESK = process.env.REX_DESK_SESSION || "desk"; // the desk session's name
+// Moving a blocked agent onto the desk takes it out of its session, and an orchestrator's
+// `rex send -b` only finds blocks in its own session, so a lead can't reach a parked worker.
+// Automatic moves stay off unless REX_DESK_AUTOPULL=1; the Inbox rows still show everything.
+const AUTOPULL = process.env.REX_DESK_AUTOPULL === "1";
 const SCOPE = process.env.REX_DESK_SCOPE ? new RegExp(process.env.REX_DESK_SCOPE) : null; // only these home sessions (tests)
 
 // ---------- state ----------
@@ -158,6 +162,9 @@ async function main() {
       const s = load();
       const { desk, v, blocks } = await deskInfo();
       if (!desk) { log("no desk session named", DESK); return; }
+      // A failed or partial read must not look like "every pane left": skip the pass instead
+      // of forgetting the pin and the parked panes.
+      if (!blocks.includes(me)) { log("desk view unavailable, skipping pass"); return; }
       // Forget panes that left the desk some other way (closed, or moved by hand).
       for (const b of Object.keys(s.desk)) if (!blocks.includes(b)) delete s.desk[b];
       if (s.pinned && !blocks.includes(s.pinned.block)) s.pinned = null;
@@ -197,7 +204,7 @@ async function main() {
         .sort((a, b) => Date.parse(ownRecord(a.records).updated_at) - Date.parse(ownRecord(b.records).updated_at))
         .map((a) => a.address);
       const mine = Object.fromEntries(Object.entries(s.desk).map(([b, e]) => [b, { leftAt: e.leftAt, manual: e.manual }]));
-      const plan = planMoves({ desk: mine, asking, focused, pinned: s.pinned?.block ?? null, now });
+      const plan = planMoves({ desk: mine, asking: AUTOPULL ? asking : [], focused, pinned: s.pinned?.block ?? null, now });
       if (plan.pull.length || plan.send.length) log("pull", plan.pull.join(",") || "-", "send", plan.send.join(",") || "-");
       else if (asking.length) log("asking", asking.length, "focused", [...focused].join(","), "on desk", Object.keys(mine).length);
 
