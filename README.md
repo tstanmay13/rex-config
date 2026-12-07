@@ -42,6 +42,25 @@ Requirements:
 | sidebar (spaces and agents) | Rex's sidebar (Cmd-B) and its Activity view |
 | mods | Lua actions in `rex/`, and Node TUIs in `tui/` |
 
+## Daily workflow
+
+A session is a group: one per task or orchestrate run. A tab is one agent in it.
+
+| Key | Creates | Use it for |
+| --- | --- | --- |
+| Cmd-N | a new **session** with its own worktree and Claude | starting a task or an orchestrate run |
+| Cmd-Shift-T | a new **tab** with its own worktree, in the current session | adding a worker to the run you are in |
+| Cmd-T | a plain tab in the current session | a shell |
+
+To run orchestrate:
+
+1. Press Cmd-N and name the task, for example `pdx-2100-webhooks`.
+2. In its Claude, run `/orchestrate <goal>`. With [orchestrate](https://github.com/tstanmay13/orchestrate) newer than 0.1.4, the run takes the session's name, and each worker opens as a tab in this session (`rex window new`). With an older version, ask it to open workers as Rex windows in this session.
+3. Watch the run from Cmd-. (the Activity sidebar). Cmd-Shift-F lists "for you" items. Cmd-] jumps to the next agent with a status.
+4. When the run is done, use Cmd-Alt-K to remove its worktrees and close their tabs.
+
+The "for you" and "to approve" labels attach to the session whose name matches the run, without its date: run `2026-12-04-pdx-2003-cli-feedback` matches session `pdx-2003-cli-feedback`.
+
 ## Keys
 
 | Key | Does |
