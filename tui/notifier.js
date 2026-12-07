@@ -12,6 +12,8 @@ import { execFile } from "node:child_process";
 import { forYouByRun, computeFlags } from "./board-model.js";
 import { shared, setShared } from "./lib/host.js";
 import { newItems, notice } from "./lib/forYou.js";
+import { publish } from "./orchestrators.js";
+
 
 const SEEN = "job-panel.forYou.seen";
 
@@ -65,6 +67,8 @@ async function pass() {
   if (JSON.stringify(flags) !== JSON.stringify(existing)) {
     setShared("orchestrate.flags", flags);
   }
+  // Show each run's pill on its orchestrator pane in Rex (Activity sidebar, tab badge).
+  await publish(flags).catch((e) => console.error("orchestrators:", e.message));
 
   // Check for new items
   const seen = shared(SEEN);

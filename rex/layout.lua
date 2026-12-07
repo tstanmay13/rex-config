@@ -82,3 +82,41 @@ rex.action{ name = "herdr_layout", title = "Herdr Layout", category = "Layout",
 
 rex.bind("cmd+alt+o", "jobs_toggle")
 rex.bind("cmd+alt+p", "pokemon_toggle")
+
+-- "For You…": every orchestrate item waiting on you, across runs (Herdr's ⚑ pills).
+-- Choosing one jumps to that run's orchestrator pane.
+rex.action{
+  name = "for_you", title = "For You…", category = "Agents",
+  description = "Orchestrate items that need you or are ready to approve, across runs.",
+  run = function(ctx)
+    local r = rex.exec({ NODE, REX_CONFIG_REPO .. "/tui/orchestrators.js", "--json" }, { cwd = REX_CONFIG_REPO, timeout = 60 })
+    local list = r and r.ok and rex.json.decode(r.stdout) or {}
+    if #list == 0 then
+      rex.ui.pick{ title = "Nothing needs you", items = { { id = "ok", title = "All clear" } } }
+      return false
+    end
+    local items, by = {}, {}
+    for i, x in ipairs(list) do
+      local id = tostring(i)
+      by[id] = x
+      table.insert(items, {
+        id = id,
+        title = (x.word == "ready" and "✓ " or "⚑ ") .. x.text,
+        subtitle = x.run .. (x.pr and ("  #" .. x.pr) or ""),
+        detail = x.block_id and "orchestrator" or "no pane",
+        icon = x.word == "ready" and "star" or "person",
+      })
+    end
+    local pick = rex.ui.pick{ title = "For you", items = items }
+    local x = pick and by[pick]
+    if not x then return false end
+    if x.block_id then
+      rex.call("session.focus_block", { session_id = x.session_id, block_id = x.block_id })
+      rex.client.queue("session.select", { session_id = x.session_id })
+    elseif x.url then
+      rex.exec({ "open", x.url })
+    end
+    return true
+  end,
+}
+rex.bind("cmd+shift+f", "for_you")

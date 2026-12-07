@@ -51,6 +51,8 @@ export function parseAgents(sessions, blocksMap, processMap, statusMap, titleMap
         title,
         status,
         focused: false,
+        cwd: fg.cwd ?? null,
+        pid: fg.pid ?? null,
       });
     });
   }

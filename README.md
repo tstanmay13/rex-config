@@ -52,6 +52,8 @@ Requirements:
 | Cmd-Alt-O | Toggle the job board column |
 | Cmd-Alt-P | Toggle the Pokémon strip |
 | Cmd-] / Cmd-[ | Next or previous agent, across sessions |
+| Cmd-Shift-F | For You: every orchestrate item waiting on you, across runs. Choose one to jump to its orchestrator |
+| Cmd-. | Rex's Activity sidebar. Group it by priority to see blocked agents and orchestrators first |
 | Ctrl-1..9, Cmd-Alt-] / [ | Go to session N, or the next or previous session |
 | Cmd-1..9, Ctrl-Tab, Cmd-Shift-] / [ | Tabs |
 | Cmd-D / Cmd-Shift-D | Split right or down |
@@ -66,6 +68,9 @@ The full map is in `rex/keys.lua`. Run `rex keymap` to see what each key does af
 ## How "tell me when it's ready" works
 
 - **Agent state.** Claude Code reports `working`, `blocked` (with the question it is asking) and `done` to Rex through OSC 7501, with no hook needed. Rex shows the state on tabs, in the session picker and in the Activity sidebar. With Apply Herdr Look, it also sends a macOS notification when an agent is blocked or done.
+- **Orchestrators.** This replaces Herdr's Orchestrators section and its ⚑ pills. Each run's orchestrator pane carries a second Rex status record, for example `⚑ 2 for you · ✓ 1 to approve`. That puts the pane in Rex's Activity sidebar with the message, badges its tab, counts it on the Dock badge, and notifies you when the count changes. The record clears when nothing is waiting.
+  - **How the pane is found:** the first agent tab in the session holding the run's workers, or else the first agent in a session named after the run, such as `dev-rehearsal-orch` for run `2026-11-06-dev-rehearsal`.
+  - **How the record gets there:** the notifier writes the OSC 7501 sequence to that pane's tty.
 - **Orchestrate runs.** `tui/notifier.js` runs under launchd. It watches `state.md` in `~/.claude/orchestrate/runs` and `~/.config/agent-orchestrate/runs`, and posts one macOS notification for each new "For you" item. The job board (`tui/job-board.js`) shows the same runs, with units, PR state, For you and Activity. Both use the same "already seen" list, so nothing is announced twice.
 
 ## Pokémon
@@ -96,7 +101,8 @@ git config rex.worktreeBase origin/main  # default: the remote's HEAD
 
 ## Known gaps
 
-- **Herdr's sidebar** (spaces, an agents list with an Orchestrators section and "for you" pills) has no Rex equivalent you can extend. Rex's own sidebar and Activity view replace it.
+- **Herdr's sidebar can't be rebuilt.** Rex's sidebar cannot be extended. Rex's sidebar and Activity view replace it, with orchestrator pills reported as status records (see above).
+- **Pills are written from outside the pane.** The notifier writes the pill straight to the orchestrator's tty. The write is one short invisible sequence, sent only when the count changes. In rare cases it could land in the middle of a screen update from Claude Code, and garble one frame.
 - **Herdr swapped panes; Rex moves them.** Cmd-Alt-Shift-arrows moves the focused pane.
 - **Pokémon picks** made in Herdr are keyed by Herdr pane ids, so they are not imported. Box XP and evolutions are.
 - **Rex is closed-source beta software.** Action names may change. `rex keymap` reports bindings whose action no longer exists.
