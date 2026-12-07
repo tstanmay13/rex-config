@@ -35,7 +35,7 @@ export async function locate(block) {
   for (const s of await sessions()) {
     const v = await view(s.session_id).catch(() => null);
     if (!v) continue;
-    const i = v.windows.findIndex((w) => windowBlocks(w).includes(block));
+    const i = (v.windows ?? []).findIndex((w) => windowBlocks(w).includes(block));
     if (i >= 0) {
       const w = v.windows[i];
       return { session_id: s.session_id, label: s.label, window: w, blocks: windowBlocks(w), next: v.windows[i + 1]?.window_id ?? null };
@@ -78,7 +78,7 @@ export async function sendHome(block, origin, deskSession) {
   const home = all.find((s) => s.session_id === origin.session_id);
   if (!home) return { window: win, stayed: true }; // its session is gone: it stays as a desk window
   const v = await view(home.session_id);
-  const before = v.windows.some((w) => w.window_id === origin.before) ? origin.before : undefined;
+  const before = (v.windows ?? []).some((w) => w.window_id === origin.before) ? origin.before : undefined;
   await api("session.transfer_window", { window_id: win, to_session_id: home.session_id, ...(before ? { before_window_id: before } : {}) }, deskSession);
   return { window: win, stayed: false };
 }

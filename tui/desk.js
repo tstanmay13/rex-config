@@ -132,7 +132,7 @@ async function main() {
   async function deskInfo() {
     const desk = await deskSessionId();
     const v = desk ? await R.view(desk) : null;
-    const win = v?.windows.find((w) => w.layers.some((l) => R.blocksIn(l).includes(me)));
+    const win = (v?.windows ?? []).find((w) => w.layers.some((l) => R.blocksIn(l).includes(me)));
     return { desk, v, win, blocks: win ? win.layers.flatMap((l) => R.blocksIn(l)) : [] };
   }
 
@@ -143,7 +143,7 @@ async function main() {
     const seen = {};
     for (const s of await R.sessions()) {
       const v = await R.view(s.session_id).catch(() => null);
-      const w = v?.windows.find((x) => x.window_id === v.active_window_id);
+      const w = (v?.windows ?? []).find((x) => x.window_id === v.active_window_id);
       if (w?.focused_block_id) seen[s.session_id] = w.focused_block_id;
     }
     if (lastFocus && touch) for (const [s, b] of Object.entries(seen)) if (lastFocus[s] !== b) touched[b] = now;
@@ -187,7 +187,7 @@ async function main() {
 
       await focusPass(!requests.length);
       const now = Date.now();
-      const deskFocus = v?.windows.find((w) => w.window_id === v.active_window_id)?.focused_block_id;
+      const deskFocus = (v?.windows ?? []).find((w) => w.window_id === v.active_window_id)?.focused_block_id;
       const focused = new Set(Object.entries(touched).filter(([, t]) => now - t < RECENT_FOCUS_MS).map(([b]) => b));
       if (deskFocus && deskFocus !== me) focused.add(deskFocus); // the pane you're answering on the desk
 
@@ -235,7 +235,7 @@ async function main() {
     // A moved pane brings its focus along (a one-pane window always has its pane focused).
     // An automatic pull must not take your cursor, so focus goes back where it was.
     const dv = await R.view(desk);
-    const before = dv.windows.find((w) => w.window_id === dv.active_window_id)?.focused_block_id;
+    const before = (dv?.windows ?? []).find((w) => w.window_id === dv.active_window_id)?.focused_block_id;
     const origin = await R.pullIn(block, last
       ? { deskSession: desk, anchor: last, direction: "vertical", side: "after", ratio: 0.5 }
       : { deskSession: desk, anchor: me, direction: "vertical", side: "after", ratio: 0.3 });

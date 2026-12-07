@@ -92,9 +92,34 @@ The full map is in `rex/keys.lua`. Run `rex keymap` to see what each key does af
   - **How the record gets there:** the notifier writes the OSC 7501 sequence to that pane's tty.
 - **Orchestrate runs.** `tui/notifier.js` runs under launchd. It watches `state.md` in `~/.claude/orchestrate/runs` and `~/.config/agent-orchestrate/runs`, and posts one macOS notification for each new "For you" item. The job board (`tui/job-board.js`) shows the same runs, with units, PR state, For you and Activity. Both use the same "already seen" list, so nothing is announced twice.
 
+## Desk
+
+The desk is one Rex session that shows your main orchestrator and everything waiting on you, so you don't have to open each agent to see what needs you.
+
+- **Left, 58%:** the pinned pane, usually your main orchestrator. Pin the focused pane with Cmd-Alt-Shift-P.
+- **Top right:** the Inbox (`tui/desk.js`). Each row is something waiting on you, newest first:
+  - `?` an agent's question or permission prompt;
+  - `⚑` an orchestrate "for you" item;
+  - `✓` something ready to approve, or a finished agent;
+  - `✗` an error.
+
+  Keys: j/k to move, Enter to jump to the pane or open its URL, `o` to open the PR, `h` to send a pane home, `x` to dismiss a row.
+- **Below the Inbox:** live panes moved in from their sessions when they block on you, at most 3 at a time. A pane goes back to its own window and position 15 seconds after it stops waiting. A pane you are focused on is never moved.
+- **Bottom strip:** the Pokémon strip for every agent in Rex.
+
+| Key | What it does |
+| --- | --- |
+| Cmd-Shift-H | Open the desk. Creates it the first time, and puts back the Inbox or strip if either is missing. |
+| Cmd-Alt-Shift-P | Pin the focused pane to the desk. |
+| Cmd-W | On the desk, sends a parked or pinned pane home instead of closing it. Elsewhere it closes as usual. |
+
+`node tui/desk.js --return-all` sends every pane home. Do that before you close the desk session: closing the session ends the agents parked in it.
+
+The desk remembers where each moved pane came from in `~/.local/state/rex-config/desk.json`, and logs every move to `desk.log` in the same folder.
+
 ## Pokémon
 
-The strip (`tui/pokemon.js`) gives each Claude agent in Rex a Pokémon. Its sprite walks while the agent works, stands with `!` when the agent needs you, and sleeps when the agent is idle. Pokémon gain XP from merged orchestrate units and evolve at Lv 16 and 32. The strip draws with the kitty graphics protocol, which Rex supports. On other terminals use `--ansi` for half-block art. Click a Pokémon to focus its pane.
+The strip (`tui/pokemon.js`) gives each Claude agent in Rex a Pokémon. Its sprite walks while the agent works, stands with `!` when the agent needs you, and sleeps when the agent is idle. Pokémon gain XP from merged orchestrate units and evolve at Lv 16 and 32. The strip draws with the kitty graphics protocol, which Rex supports. On other terminals use `--ansi` for half-block art. Click a Pokémon to focus its pane. The desk includes the strip; elsewhere, Cmd-Alt-P toggles it in the current tab.
 
 No art ships with this repo. On first use, sprites are downloaded from [PMDCollab SpriteCollab](https://github.com/PMDCollab/SpriteCollab) and cut into frames with ImageMagick. Pokémon is © Nintendo, Creatures and GAME FREAK, and each sprite belongs to the artist credited by SpriteCollab.
 

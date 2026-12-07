@@ -11,7 +11,7 @@ export function ownRecord(records = []) {
 
 const ORDER = { ask: 0, error: 1, foryou: 2, approve: 3, done: 4 };
 
-// The Inbox rows. agents: [{ block, session, windowLabel, title, records }] where session is the
+// The Inbox rows. agents: listAgents() rows [{ address, home, windowLabel, title, records }]; home is the
 // pane's home session label. forYou: { <run>: [items from forYouItems] }. dismissed: Set of
 // done-row keys you cleared with x.
 export function deskItems({ agents = [], forYou = {}, dismissed = new Set() }) {
@@ -20,11 +20,11 @@ export function deskItems({ agents = [], forYou = {}, dismissed = new Set() }) {
     const r = ownRecord(a.records);
     if (!r) continue;
     const at = Date.parse(r.updated_at ?? "") || 0;
-    const base = { block: a.block, who: a.windowLabel || a.title || "agent", where: a.session, at };
-    if (r.state === "blocked") rows.push({ ...base, kind: "ask", key: `ask:${a.block}`, text: r.msg || (r.kind === "permission" ? "wants permission" : "is asking you") });
-    else if (r.state === "error") rows.push({ ...base, kind: "error", key: `err:${a.block}:${at}`, text: r.msg || "stopped with an error" });
+    const base = { block: a.address, who: a.windowLabel || a.title || "agent", where: a.home, at };
+    if (r.state === "blocked") rows.push({ ...base, kind: "ask", key: `ask:${a.address}`, text: r.msg || (r.kind === "permission" ? "wants permission" : "is asking you") });
+    else if (r.state === "error") rows.push({ ...base, kind: "error", key: `err:${a.address}:${at}`, text: r.msg || "stopped with an error" });
     else if (r.state === "done") {
-      const key = `done:${a.block}:${at}`;
+      const key = `done:${a.address}:${at}`;
       if (!dismissed.has(key)) rows.push({ ...base, kind: "done", key, text: r.msg || a.title || "finished" });
     }
   }

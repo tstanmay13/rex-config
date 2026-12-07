@@ -19,12 +19,17 @@ const sh = (cmd, args, cwd) => {
 const json = (r) => { try { return r.ok ? JSON.parse(r.out) : null; } catch { return null; } };
 const inside = (p, root) => p === root || p.startsWith(root + "/");
 
+// Block id -> session id, filled by rexBlocks(). Rex resolves a bare block id only inside the
+// caller's own session when REX_BLOCK is set (any Rex pane), so every block call passes -s.
+const sessionOf = new Map();
+
 // Every terminal block in Rex with the folder its foreground program runs in.
 export function rexBlocks() {
   const out = [];
   for (const s of json(sh(REX, ["ls", "--json"]))?.sessions ?? []) {
     for (const b of json(sh(REX, ["block", "ls", "-s", s.session_id, "--json"]))?.blocks ?? []) {
-      const p = json(sh(REX, ["block", "call", "-b", b.block_id, "process"]));
+      sessionOf.set(b.block_id, s.session_id);
+      const p = json(sh(REX, ["block", "call", "-s", s.session_id, "-b", b.block_id, "process"]));
       const cwd = p?.foreground?.cwd ?? p?.child?.cwd;
       if (cwd) out.push({ session: s.label, block_id: b.block_id, cwd });
     }
@@ -76,7 +81,7 @@ function remove(folder, paths) {
     const t = repo.trees.find((x) => x.path === path);
     if (!t) { failed.push(`${path}: not a worktree of ${repo.name}`); continue; }
     if (t.dirty) { failed.push(`${path.split("/").pop()}: has uncommitted changes`); continue; }
-    if (t.blocks.length) sh(REX, ["block", "close", ...t.blocks]);
+    for (const b of t.blocks) sh(REX, ["block", "close", "-s", sessionOf.get(b), b]);
     const rm = sh("git", ["worktree", "remove", t.path], repo.main);
     if (!rm.ok) { failed.push(`${t.path.split("/").pop()}: ${rm.err.split("\n")[0]}`); continue; }
     if (t.branch && t.pr?.state === "MERGED") sh("git", ["branch", "-D", t.branch], repo.main);

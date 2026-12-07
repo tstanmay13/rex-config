@@ -20,7 +20,7 @@ local function root_of(w)
   for _, layer in ipairs(w.layers or {}) do
     if layer.kind == "tiled" and layer.layout then
       local n = layer.layout
-      return (n.split and n.split.split_id) or (n.block and n.block.block_id)
+      return (n.split and n.split.split_id) or n.block_id or (n.block and n.block.block_id)
     end
   end
 end

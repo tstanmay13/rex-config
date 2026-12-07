@@ -3,7 +3,7 @@
 
 -- Tabs
 rex.bind("cmd+t", "client.tab.new")
-rex.bind("cmd+w", "client.close")              -- pane, else tab, else window (Herdr closed the tab)
+-- cmd+w is bound in desk.lua: it closes as usual, but on the desk sends a parked pane home
 rex.bind("ctrl+tab", "client.tab.next")
 rex.bind("ctrl+shift+tab", "client.tab.previous")
 rex.bind("cmd+shift+]", "client.tab.next")

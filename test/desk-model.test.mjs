@@ -11,9 +11,9 @@ test("ownRecord ignores child records such as the orchestrate label", () => {
 
 test("Inbox lists questions first, then for-you, approvals and done", () => {
   const agents = [
-    { block: "b1", session: "run-a", windowLabel: "u1", records: [rec("done", { msg: "PR open" })] },
-    { block: "b2", session: "run-a", windowLabel: "u2", records: [rec("blocked", { kind: "question", msg: "Squash?" })] },
-    { block: "b3", session: "run-b", windowLabel: "lead", records: [rec("working"), rec("blocked", { id: "orchestrate" })] },
+    { address: "b1", home: "run-a", windowLabel: "u1", records: [rec("done", { msg: "PR open" })] },
+    { address: "b2", home: "run-a", windowLabel: "u2", records: [rec("blocked", { kind: "question", msg: "Squash?" })] },
+    { address: "b3", home: "run-b", windowLabel: "lead", records: [rec("working"), rec("blocked", { id: "orchestrate" })] },
   ];
   const forYou = { "2026-12-04-run-a": [{ key: "x", word: "ready", unit: "u1", ask: "Approve #123" }, { key: "y", word: "needs-you", ask: "Pick a name" }] };
   const rows = deskItems({ agents, forYou });
@@ -24,7 +24,7 @@ test("Inbox lists questions first, then for-you, approvals and done", () => {
 });
 
 test("a dismissed done row stays hidden until the agent finishes again", () => {
-  const agents = [{ block: "b1", session: "s", windowLabel: "u1", records: [rec("done")] }];
+  const agents = [{ address: "b1", home: "s", windowLabel: "u1", records: [rec("done")] }];
   const [row] = deskItems({ agents });
   assert.equal(deskItems({ agents, dismissed: new Set([row.key]) }).length, 0);
   const later = [{ ...agents[0], records: [rec("done", { updated_at: "2026-12-07T11:00:00Z" })] }];
