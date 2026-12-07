@@ -38,14 +38,21 @@ export function camp(i, n, f) {
   };
 }
 
-// Which sprite is at a cell: sprites are { key, x, y } (top-left cell) of size { cols, rows }.
-// Where they overlap, the lowest one is drawn in front, so it wins.
-export function hitAt(sprites, row, col, size) {
+// Which sprite is at a cell: sprites are { key, x, y, cols, rows } (top-left cell and size).
+// Where they overlap, the one whose feet are lowest is drawn in front, so it wins.
+export function hitAt(sprites, row, col) {
   let best = null;
   for (const s of sprites) {
-    if (row >= s.y && row < s.y + size.rows && col >= s.x && col < s.x + size.cols && (!best || s.y > best.y)) best = s;
+    if (row >= s.y && row < s.y + s.rows && col >= s.x && col < s.x + s.cols && (!best || s.y + s.rows > best.y + best.rows)) best = s;
   }
   return best?.key ?? null;
+}
+
+// A sprite's size in cells from its size in pixels: about `pxPerRow` source pixels per row,
+// and as many columns as keep its shape on cells `aspect` times taller than wide.
+export function spriteCells(w, h, pxPerRow, aspect) {
+  const rows = Math.max(2, Math.min(9, Math.round(h / pxPerRow)));
+  return { rows, cols: Math.max(2, Math.round((rows * aspect * w) / h)) };
 }
 
 // Keep a position at the same fraction of the width when the pane is resized.

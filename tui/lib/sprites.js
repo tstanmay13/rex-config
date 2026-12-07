@@ -1,6 +1,6 @@
 // Fetches and prepares the art. Nothing Pokémon ships with this mod: on first use it
 // downloads sprite sheets from PMDCollab's SpriteCollab and menu icons from PokeAPI into
-// ~/.config/herdr-app/data/pokemon-agents/, and cuts them into GIFs with ImageMagick.
+// the app's data/pokemon-agents/, and cuts them into GIFs with ImageMagick.
 import { exec, appHome } from "./host.js";
 import * as fs from "fs/promises";
 
@@ -22,6 +22,8 @@ const CUTS = [
 ];
 
 const pad = (id) => String(id).padStart(4, "0");
+// fs/promises has no exists() in Node (Herdr ran on Bun, which has one).
+const exists = (p) => fs.access(p).then(() => true, () => false);
 
 // ImageMagick 7 is `magick`; 6 is `convert` + `identify`. Null when neither runs.
 let tools = null;
@@ -105,7 +107,7 @@ async function cut(sheet, anim, row, scale, out) {
 export async function loadSprite(id) {
   const dir = `${DATA}/sprites/${pad(id)}`;
   const metaFile = `${dir}/meta.json`;
-  if (await fs.exists(metaFile).catch(() => false)) {
+  if (await exists(metaFile)) {
     try {
       const meta = JSON.parse(await fs.readFile(metaFile, "utf8"));
       if (meta.version === VERSION) return meta;
@@ -140,7 +142,7 @@ export const iconPath = (id) => `${DATA_REL}/icons/${id}.png`;
 export async function ensureIcons(count) {
   const dir = `${DATA}/icons`;
   const marker = `${dir}/ready`;
-  if (await fs.exists(marker).catch(() => false)) return;
+  if (await exists(marker)) return;
   await fs.mkdir(dir, { recursive: true });
   const pairs = [];
   for (let id = 1; id <= count; id++) pairs.push([`${dir}/${id}.png`, `${ICONS}/${id}.png`]);

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { yardHerds, camp, hitAt, rescale } from "../tui/yard-model.js";
+import { yardHerds, camp, hitAt, spriteCells, rescale } from "../tui/yard-model.js";
 
 // Field names match boardRows() and listAgents() (address, space, status).
 const rows = [
@@ -42,14 +42,24 @@ test("camp spreads herds over the field without overlapping and keeps them insid
   assert.equal(one.cy, 12);
 });
 
-test("hitAt picks the sprite under a cell, the lower one where they overlap", () => {
-  const size = { cols: 6, rows: 3 };
-  const sprites = [{ key: "back", x: 10, y: 5 }, { key: "front", x: 12, y: 6 }];
-  assert.equal(hitAt(sprites, 5, 10, size), "back");
-  assert.equal(hitAt(sprites, 7, 13, size), "front");
-  assert.equal(hitAt(sprites, 7, 16, size), "front");
-  assert.equal(hitAt(sprites, 4, 10, size), null);
-  assert.equal(hitAt(sprites, 9, 13, size), null);
+test("hitAt picks the sprite under a cell, the one in front where they overlap", () => {
+  const sprites = [{ key: "back", x: 10, y: 5, cols: 6, rows: 3 }, { key: "front", x: 12, y: 6, cols: 6, rows: 3 },
+    { key: "big", x: 30, y: 2, cols: 10, rows: 6 }];
+  assert.equal(hitAt(sprites, 5, 10), "back");
+  assert.equal(hitAt(sprites, 7, 13), "front");
+  assert.equal(hitAt(sprites, 7, 17), "front");
+  assert.equal(hitAt(sprites, 4, 10), null);
+  assert.equal(hitAt(sprites, 9, 13), null);
+  assert.equal(hitAt(sprites, 7, 39), "big");
+  assert.equal(hitAt(sprites, 8, 39), null);
+});
+
+test("spriteCells sizes from pixels and keeps the shape", () => {
+  // Bulbasaur walking: 50x48 px. 11 px per row, cells twice as tall as wide.
+  assert.deepEqual(spriteCells(50, 48, 11, 2), { rows: 4, cols: 8 });
+  // A tall one gets more rows, capped at 9; a tiny one gets at least 2.
+  assert.equal(spriteCells(44, 200, 11, 2).rows, 9);
+  assert.deepEqual(spriteCells(8, 8, 11, 2), { rows: 2, cols: 4 });
 });
 
 test("rescale keeps the same fraction of the width", () => {

@@ -1,12 +1,13 @@
 // mon.js: what the Pokémon strip and the workstation yard share: which Pokémon each agent
 // gets, its animation frames, sending frames to the terminal once.
 
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { join } from "node:path";
 import { loadBox, levelOf } from "./box.js";
 import { evolve, BASES, EVOLVE_AT } from "./workflow.js";
 import { appHome } from "./host.js";
-import { extractFrames, getFrameDelays, kittyTransmit } from "../kitty.js";
+import { extractFrames, extractCropped, getFrameDelays, kittyTransmit } from "../kitty.js";
 
 const DATA = join(appHome(), "data/pokemon-agents/sprites");
 
@@ -67,6 +68,35 @@ export function animsOf(dex) {
   }
   return (anims[dex] = out);
 }
+
+// The yard's animations: like animsOf, but each cropped to the box the Pokémon fills (from the
+// sprite's meta.json), with that box's size in pixels: { frames, delays, w, h }. Empty when the
+// sprite isn't on disk yet; forget(dex) drops the cache once it has been downloaded.
+const cropped = {};
+export function croppedAnimsOf(dex) {
+  if (cropped[dex]) return cropped[dex];
+  const dir = join(DATA, String(dex).padStart(4, "0"));
+  let meta = {};
+  try { meta = JSON.parse(readFileSync(join(dir, "meta.json"), "utf8")); } catch { /* no boxes: use whole frames */ }
+  const out = {};
+  for (const k of ["walkR", "walkL", "idleR", "idleL", "sleep"]) {
+    const gif = join(dir, `${k}.gif`);
+    if (!existsSync(gif)) continue;
+    const box = meta[k]?.box;
+    const frames = box ? extractCropped(gif, box) : extractFrames(gif);
+    if (!frames.length) continue;
+    // Frame delays come from ImageMagick, which blocks; keep them beside the frames.
+    const cache = join(dirname(frames[0]), "delays.json");
+    let delays;
+    try { delays = JSON.parse(readFileSync(cache, "utf8")); } catch {
+      delays = getFrameDelays(gif);
+      try { writeFileSync(cache, JSON.stringify(delays)); } catch { /* read-only: ask again next time */ }
+    }
+    out[k] = { frames, delays, w: box?.w ?? meta[k]?.w ?? 80, h: box?.h ?? meta[k]?.h ?? 80 };
+  }
+  return (cropped[dex] = out);
+}
+export function forget(dex) { delete cropped[dex]; delete anims[dex]; }
 
 // Which animation a mood shows: walking while working or idle, standing when it needs you or
 // is done, asleep when it has been idle a long time.

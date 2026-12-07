@@ -19,18 +19,20 @@ import { listAgents } from "./agents.js";
 import { listRuns } from "./runs.js";
 import { forYouByRun } from "./board-model.js";
 import { findLeads, boardRows } from "./workstation-model.js";
-import { yardHerds, camp as campIn, hitAt, rescale } from "./yard-model.js";
+import { yardHerds, camp as campIn, hitAt, spriteCells, rescale } from "./yard-model.js";
 import { queryKitty, kittyPlace, kittyUnplace, kittyFreeAll } from "./kitty.js";
-import { assign, nextEvolution, animsOf, animKey, imageCache, clamp, hash } from "./lib/mon.js";
+import { assign, nextEvolution, croppedAnimsOf, forget, animKey, imageCache, clamp, hash } from "./lib/mon.js";
+import { loadSprite } from "./lib/sprites.js";
 import { loadBox, saveBox, settle } from "./lib/box.js";
 import { loadRuns, mapAgents } from "./lib/workflow.js";
 import { nameOf } from "./lib/names.js";
 
 const NODE = process.execPath;
 const BOARD = new URL("./workstation.js", import.meta.url).pathname;
-const SPRITE = { cols: 6, rows: 3 }; // a sprite's size in cells
+const PX_PER_ROW = 11; // sprite pixels per terminal row: lower makes Pokémon bigger
+const MAX_ROWS = 9; // the tallest a sprite gets (spriteCells caps it)
 const MIN_COLS = 20; // narrower (the board collapsed): draw nothing
-const POLL_MS = 3000, XP_MS = 60_000, TICK_MS = 80, SLEEP_AFTER = 3 * 60_000, EVOLVE_MS = 4000;
+const POLL_MS = 3000, XP_MS = 60_000, TICK_MS = 33, SLEEP_AFTER = 3 * 60_000, EVOLVE_MS = 4000;
 const SPEED = { working: 7, idle: 2.2 }; // columns per second; rows move at half that
 const C = {
   text: "\x1b[38;2;205;214;244m", dim: "\x1b[38;2;108;112;134m", peach: "\x1b[38;2;250;179;135m",
@@ -44,12 +46,16 @@ let herds = []; // yardHerds(): one per orchestrator, with its workers
 let picks = {}; // address -> { line, level, dex, xp }, from the box
 let who = {}; // address -> { role, label, session } from orchestrate's state
 let kitty = false;
-const mons = {}; // address -> { x, y, tx, ty, fx, fy, start, dur, moving, pauseUntil, dir, frame, frameAt, lastActive, dex, prev, evolveUntil }
-const shown = {}; // address -> { img, pid, x, y }
+// x, y: where its feet are, in fractional cells (x the middle column, y the bottom row).
+// rect: the cells its sprite covers this frame, for hover and marks.
+const mons = {}; // address -> { x, y, tx, ty, fx, fy, start, dur, moving, pauseUntil, dir, frame, frameAt, lastActive, dex, prev, evolveUntil, rect }
+const shown = {}; // address -> { img, pid, at } (at: the placement's position, as text)
 let nextPid = 1;
 const images = imageCache(2000);
 let redraw = true, lastText = "", lastCells = []; // lastCells: [row, col, width] of text drawn last frame
 let hover = null; // { row, col }
+let cell = { w: 9, h: 19 }; // a cell's size in pixels; the terminal tells us (CSI 16 t)
+const fetching = new Set(); // dex numbers whose sprites are downloading
 
 const rand = (lo, hi) => lo + Math.random() * (hi - lo);
 const vis = (s) => [...s.replace(/\x1b\[[0-9;]*m/g, "")].length;
@@ -61,8 +67,8 @@ function freeAll() {
 }
 
 // ---------- the field ----------
-// Where sprites may stand: their top-left cell stays inside the pane.
-const field = () => ({ x0: 1, x1: Math.max(1, cols - SPRITE.cols), y0: 2, y1: Math.max(2, rows - SPRITE.rows) });
+// Where feet may stand: far enough from the edges that a big sprite stays inside the pane.
+const field = () => ({ x0: 6, x1: Math.max(6, cols - 5), y0: clamp(MAX_ROWS, 2, rows), y1: Math.max(2, rows) });
 
 const camp = (i, n) => campIn(i, n, field());
 
@@ -140,8 +146,8 @@ function move(m, w, mood, now) {
     const t = clamp((now - w.start) / w.dur, 0, 1);
     // Ease in and out, so they set off and arrive gently.
     const e = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
-    w.x = Math.round(w.fx + (w.tx - w.fx) * e);
-    w.y = Math.round(w.fy + (w.ty - w.fy) * e);
+    w.x = w.fx + (w.tx - w.fx) * e;
+    w.y = w.fy + (w.ty - w.fy) * e;
     if (t >= 1 || !walks) {
       w.moving = false;
       w.pauseUntil = now + (mood === "working" ? rand(400, 2200) : rand(3000, 11000));
@@ -151,7 +157,7 @@ function move(m, w, mood, now) {
     const dist = Math.hypot(tx - w.x, (ty - w.y) * 2);
     if (dist >= 3) {
       Object.assign(w, { fx: w.x, fy: w.y, tx, ty, start: now, moving: true, dur: (dist / (SPEED[mood] ?? SPEED.idle)) * 1000 });
-      if (tx !== w.x) w.dir = tx > w.x ? "r" : "l";
+      if (Math.abs(tx - w.x) >= 1) w.dir = tx > w.x ? "r" : "l";
     } else w.pauseUntil = now + rand(800, 2500);
   }
   const f = field();
@@ -159,7 +165,35 @@ function move(m, w, mood, now) {
   w.y = clamp(w.y, f.y0, f.y1);
 }
 
-const spriteAt = (row, col) => hitAt(Object.entries(mons).map(([key, w]) => ({ key, x: w.x, y: w.y })), row, col, SPRITE);
+const spriteAt = (row, col) => hitAt(Object.entries(mons).filter(([, w]) => w.rect).map(([key, w]) => ({ key, ...w.rect })), row, col);
+
+// Which frame it shows, how big, and where: sets w.img, w.place (kitty) and w.rect (cells).
+function pose(w, now) {
+  const evolving = w.evolveUntil > now;
+  // While evolving it flickers between the old form and the new one.
+  const dex = evolving && w.prev && Math.floor(now / 250) % 2 ? w.prev : w.dex;
+  const a = croppedAnimsOf(dex);
+  const anim = a[animKey(evolving ? "blocked" : w.mood, w.dir)] ?? a.idleR ?? a.walkR;
+  if (!anim) {
+    // Not downloaded yet: fetch it once in the background, then draw it.
+    if (!fetching.has(dex)) {
+      fetching.add(dex);
+      loadSprite(dex).then(() => forget(dex), () => {});
+    }
+    w.rect = null;
+    return;
+  }
+  if (now >= w.frameAt) { w.frame = (w.frame + 1) % anim.frames.length; w.frameAt = now + (anim.delays[w.frame] ?? 125); }
+  w.img = anim.frames[w.frame % anim.frames.length];
+  const { cols: c, rows: r } = spriteCells(anim.w, anim.h, PX_PER_ROW, cell.h / cell.w);
+  // Needs you: a little bounce, in pixels, not whole rows.
+  const hop = w.mood === "blocked" ? -Math.abs(Math.sin(now / 160)) * 0.6 : 0;
+  const left = w.x - c / 2, top = w.y - r + 1 + hop;
+  const col = Math.floor(left), row = Math.floor(top);
+  const off = { x: Math.min(cell.w - 1, Math.round((left - col) * cell.w)), y: Math.min(cell.h - 1, Math.round((top - row) * cell.h)) };
+  w.place = { col: Math.max(1, col), row: Math.max(1, row), off, cols: c, rows: r };
+  w.rect = { x: Math.max(1, col), y: Math.max(1, row), cols: c, rows: r };
+}
 
 // ---------- tooltip ----------
 function tooltip(m, w) {
@@ -195,13 +229,20 @@ function frame() {
     let w = mons[m.address];
     if (!w) {
       const c = camp(m.herd, herds.length || 1);
-      const x = Math.round(clamp(c.cx + rand(-c.rx, c.rx), f.x0, f.x1)), y = Math.round(clamp(c.cy + rand(-c.ry, c.ry), f.y0, f.y1));
-      w = mons[m.address] = { x, y, fx: x, fy: y, tx: x, ty: y, moving: false, pauseUntil: now + rand(200, 2500), dir: Math.random() < 0.5 ? "l" : "r", frame: 0, frameAt: 0, lastActive: now, dex: p.dex };
+      const x = clamp(c.cx + rand(-c.rx, c.rx), f.x0, f.x1), y = clamp(c.cy + rand(-c.ry, c.ry), f.y0, f.y1);
+      w = mons[m.address] = { x, y, fx: x, fy: y, tx: x, ty: y, moving: false, pauseUntil: now + rand(200, 2500), dir: Math.random() < 0.5 ? "l" : "r", frame: 0, frameAt: 0, lastActive: now, dex: p.dex, line: p.line };
     }
-    if (w.dex !== p.dex) { w.prev = w.dex; w.dex = p.dex; w.evolveUntil = now + EVOLVE_MS; }
+    if (w.dex !== p.dex) {
+      // The same line reaching a later form evolves; a different line (reassigned once the
+      // agent's session is known) just takes its place.
+      if (w.line === p.line && p.dex > w.dex) { w.prev = w.dex; w.evolveUntil = now + EVOLVE_MS; }
+      w.dex = p.dex;
+    }
+    w.line = p.line;
     if (m.mood === "working") w.lastActive = now;
     w.mood = m.mood === "idle" && now - w.lastActive > SLEEP_AFTER ? "sleep" : m.mood;
     move(m, w, w.evolveUntil > now ? "evolving" : w.mood, now);
+    pose(w, now);
   }
   for (const addr of Object.keys(mons)) if (!live.has(addr)) delete mons[addr];
 
@@ -212,22 +253,21 @@ function frame() {
   const items = [...scenery()];
   for (const m of all) {
     const w = mons[m.address];
-    if (!w) continue;
-    const hop = w.mood === "blocked" && Math.floor(now / 600) % 2 ? -1 : 0;
-    w.hop = hop;
+    if (!w?.rect) continue;
+    const r = w.rect, mid = r.x + Math.floor(r.cols / 2);
     if (w.evolveUntil > now) {
       const s = Math.floor(now / 200) % 2 ? "✦" : "✧";
-      items.push({ y: w.y - 1, x: w.x + 1, s: `${C.yellow}${s}` }, { y: w.y + 1, x: w.x - 1, s: `${C.sky}${s}` }, { y: w.y + 2, x: w.x + SPRITE.cols, s: `${C.pink}${s}` });
-    } else if (w.mood === "blocked") items.push({ y: w.y - 1 + hop, x: w.x + 2, s: `${C.peach}${C.bold}!` });
-    else if (w.mood === "sleep" && Math.floor(now / 900) % 3) items.push({ y: w.y - 1, x: w.x + SPRITE.cols - 1 + (Math.floor(now / 900) % 3), s: `${C.dim}ᶻ` });
+      items.push({ y: r.y - 1, x: mid, s: `${C.yellow}${s}` }, { y: r.y + 1, x: r.x - 1, s: `${C.sky}${s}` }, { y: r.y + r.rows - 1, x: r.x + r.cols, s: `${C.pink}${s}` });
+    } else if (w.mood === "blocked") items.push({ y: r.y - 1, x: mid, s: `${C.peach}${C.bold}!` });
+    else if (w.mood === "sleep" && Math.floor(now / 900) % 3) items.push({ y: r.y - (Math.floor(now / 900) % 3) + 1, x: r.x + r.cols, s: `${C.dim}ᶻ` });
   }
   const tipFor = hovered ?? all.find((m) => mons[m.address]?.evolveUntil > now);
-  if (tipFor) {
-    const w = mons[tipFor.address];
+  if (tipFor && mons[tipFor.address]?.rect) {
+    const w = mons[tipFor.address], r = w.rect;
     const tip = ` ${tooltip(tipFor, w)} `;
     const len = vis(tip);
-    const y = w.y - 2 >= 1 ? w.y - 2 : w.y + SPRITE.rows;
-    const x = clamp(w.x + 3 - Math.floor(len / 2), 1, Math.max(1, cols - len));
+    const y = r.y - 2 >= 1 ? r.y - 2 : r.y + r.rows;
+    const x = clamp(r.x + Math.floor(r.cols / 2) - Math.floor(len / 2), 1, Math.max(1, cols - len));
     items.push({ y, x, s: `\x1b[48;2;30;30;46m${tip}\x1b[49m`, tip: true });
   }
   let text = "";
@@ -245,31 +285,26 @@ function frame() {
     lastCells = cells;
   }
 
-  // Sprites: placed only when their frame or cell changes; lower ones in front.
+  // Sprites: placed only when their frame or position changes; lower feet in front.
   for (const m of all) {
     const w = mons[m.address];
-    if (!w) continue;
-    const evolving = w.evolveUntil > now;
-    const y = w.y + (w.hop ?? 0);
+    if (!w?.rect) continue;
     if (!kitty) {
       const col = w.mood === "blocked" ? C.peach : w.mood === "working" ? C.green : C.dim;
-      out += `\x1b[${y + 1};${w.x + 2}H${col}${w.dir === "r" ? "o>" : "<o"}${C.off}`;
+      out += `\x1b[${Math.round(w.y)};${Math.round(w.x)}H${col}${w.dir === "r" ? "o>" : "<o"}${C.off}`;
       continue;
     }
-    // While evolving it flickers between the old form and the new one.
-    const dex = evolving && w.prev && Math.floor(now / 250) % 2 ? w.prev : w.dex;
-    const a = animsOf(dex);
-    const anim = a[animKey(evolving ? "blocked" : w.mood, w.dir)] ?? a.idleR ?? a.walkR;
-    if (!anim) continue;
-    if (now >= w.frameAt) { w.frame = (w.frame + 1) % anim.frames.length; w.frameAt = now + (anim.delays[w.frame] ?? 125); }
-    const [img, send] = images.id(anim.frames[w.frame % anim.frames.length]);
+    const [img, send] = images.id(w.img);
+    const { col, row, off, cols: c, rows: r } = w.place;
+    const at = `${img} ${col} ${row} ${off.x} ${off.y} ${c} ${r}`;
     const was = shown[m.address];
-    if (was && was.img === img && was.x === w.x && was.y === y) continue;
+    if (was?.at === at) continue;
     out += send;
-    if (was) out += kittyUnplace(was.img, was.pid);
+    // A new frame is a new image, so its old placement goes; the same frame just moves.
+    if (was && was.img !== img) out += kittyUnplace(was.img, was.pid);
     const pid = was?.pid ?? nextPid++;
-    out += kittyPlace(img, pid, y, w.x, SPRITE, 10 + y * 4 + (m.lead ? 1 : 0));
-    shown[m.address] = { img, pid, x: w.x, y };
+    out += kittyPlace(img, pid, row, col, { cols: c, rows: r }, 10 + Math.round(w.y * 4) + (m.lead ? 1 : 0), off);
+    shown[m.address] = { img, pid, at };
   }
   for (const [addr, s] of Object.entries(shown)) if (!live.has(addr)) { out += kittyUnplace(s.img, s.pid); delete shown[addr]; }
   if (out) process.stdout.write(out);
@@ -295,6 +330,8 @@ async function main() {
     const k = d.toString();
     if (k === "q") quit(0);
     if (k === "\x03") quit(130);
+    const px = k.match(/\x1b\[6;(\d+);(\d+)t/); // the cell size answer: height; width in pixels
+    if (px && +px[1] > 0 && +px[2] > 0) { cell = { h: +px[1], w: +px[2] }; redraw = true; }
     for (const m of k.matchAll(/\x1b\[<(\d+);(\d+);(\d+)([Mm])/g)) {
       const [btn, col, row, press] = [+m[1], +m[2], +m[3], m[4] === "M"];
       hover = { row, col };
@@ -319,6 +356,7 @@ async function main() {
     }
     redraw = true;
   });
+  process.stdout.write("\x1b[16t"); // ask for the cell size in pixels
   await poll();
   payXp();
   setInterval(poll, POLL_MS);
