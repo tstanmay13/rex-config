@@ -4,10 +4,12 @@
 // beside it (orchestrate 0.1.9), so the sidebar shows one tidy group per workstream.
 //
 //   ws new <slug> "<task>" [--repo DIR]   open the session and start /orchestrate in it
+//   ws new <slug> --kickoff FILE [--repo DIR]  the same, with a longer brief from FILE
 //   ws close <slug> [--force]             end a closed run: lead home from the workstation, then kill
 //   ws ls                                 list workstreams and what each is doing
 
 import { homedir } from "node:os";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { exec } from "./lib/host.js";
 import { listAgents } from "./agents.js";
@@ -33,12 +35,15 @@ async function runFor(label) {
 }
 
 if (cmd === "new") {
-  const task = rest.filter((x, i) => x !== "--repo" && rest[i - 1] !== "--repo").join(" ").trim();
+  const opts = new Set(["--repo", "--kickoff"]);
+  const words = rest.filter((x, i) => !opts.has(x) && !opts.has(rest[i - 1])).join(" ").trim();
+  let task = words;
+  if (flag("--kickoff")) { try { task = readFileSync(flag("--kickoff"), "utf8").trim(); } catch (e) { die(`can't read ${flag("--kickoff")}: ${e.message}`); } }
   if (!slug || !/^[a-z0-9][a-z0-9-]*$/.test(slug)) die("give a slug of lowercase letters, digits and dashes, such as pdx-2100-docs");
   if (!task) die(`say what the workstream is for: ws new ${slug} "<task>"`);
   if ((await R.sessions()).some((s) => s.label === slug)) die(`a session named ${slug} already exists`);
   await rex("session", "new", slug, "--cwd", flag("--repo") || REPO, "--interactive", "--keep-open", "--window", "lead",
-    "--", "claude", "-n", slug, `/orchestrate ${task}`);
+    "--", "claude", "-n", slug, task.startsWith("/orchestrate") ? task : `/orchestrate ${task}`);
   console.log(`started ${slug}: its lead appears on the workstation board once it records its session.`);
 } else if (cmd === "close") {
   if (!slug) die("ws close <slug>");
@@ -76,6 +81,7 @@ if (cmd === "new") {
 } else {
   console.log(`usage:
   ws new <slug> "<task>" [--repo DIR]   start a workstream in its own Rex session (default repo ${REPO})
+  ws new <slug> --kickoff FILE          the same, with the brief read from FILE
   ws close <slug> [--force]             end it once its run is closed
   ws ls                                 list workstreams`);
 }
