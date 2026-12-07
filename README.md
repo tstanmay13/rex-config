@@ -100,6 +100,9 @@ The workstation is one Rex session where you talk to daily and answer every orch
 - **Middle, the slot.** When an orchestrator (run lead) needs you, its live pane moves in and you answer it there. When you've answered and another lead is waiting, it goes home after 15 seconds and the next one moves in. It never moves while you have text in its prompt. Workers never move.
 - **Right, the board** (`tui/workstation.js`). One line per orchestrator, most urgent first: `?` a question or permission prompt, `⚑` "for you" items, `◷` waiting on someone else's review, `●` working, `▶` in the slot. Below them, two PR lists: **PRs ready for you** (a "for you" item naming a PR) and **PRs in review** (the runs' `## Waiting on review`, marked `not requested` until the review is requested). Space opens a lead's details: what it asks, its "for you" items and its last message. The board collapses to a strip a few columns wide that shows only the counts.
 
+- **Under the board, the yard** (`tui/yard.js`). One lane per orchestrator, with its lead and its workers as Pokémon: they walk while working, stand with `!` when they need you, and doze when idle. Hover over one for its form, level, run and role, and how far it is from evolving; double-click a lane to bring that lead into the slot. Merged units and reviews pay XP into the box once a minute, and a Pokémon that reaches Lv 16 or 32 flashes into its next form.
+- When nothing needs you, the slot column shows how many agents are running and each orchestrator with its workers and verifiers.
+
 | Key | What it does |
 | --- | --- |
 | Cmd-Shift-H | Go to the workstation. Inside it, jump between daily and the slot. |

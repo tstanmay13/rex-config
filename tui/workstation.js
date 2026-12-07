@@ -37,6 +37,8 @@ const PIDFILE = () => join(stateHome(), "workstation.pid");
 const LOG = () => join(stateHome(), "workstation.log");
 const POLL_MS = 10_000;
 const IDLE_LABEL = "slot-idle";
+const YARD_LABEL = "yard"; // the Pokémon yard (tui/yard.js), under the board
+const YARD_SHARE = 0.55; // of the board column's height
 const DAILY = process.env.REX_DAILY_SESSION || "giga-orch";
 const DAILY_WINDOW = process.env.REX_DAILY_WINDOW || "daily";
 const DAILY_LABEL = "daily";
@@ -75,6 +77,8 @@ async function labelsIn(session, windowId) {
   for (const b of r.blocks ?? []) if (b.window_id === windowId && b.placement === "placed") out[b.block_id] = b.label;
   return out;
 }
+const yardPane = { block: { flavor: "com.superlogical.terminal.shell", label: YARD_LABEL,
+  options: { command: ["/bin/sh", "-c", 'until "$0" "$1"; do sleep 2; done', NODE, `${REPO}/tui/yard.js`], cwd: REPO } } };
 // The placeholder restarts itself if its process dies, like the board, so its pane never closes.
 const idlePane = { block: { flavor: "com.superlogical.terminal.shell", label: IDLE_LABEL,
   options: { command: ["/bin/sh", "-c", 'until "$0" "$1"; do sleep 2; done', NODE, `${REPO}/tui/slot-idle.js`], cwd: REPO } } };
@@ -350,11 +354,33 @@ async function main() {
       for (const x of s.slots) if (!labels[x.block]) log("slot lead left by other means", x.block);
       s.slots = s.slots.filter((x) => labels[x.block]);
       if (!s.noDaily && !Object.values(labels).includes(DAILY_LABEL)) {
-        const slotBlock = Object.keys(labels).find((b) => b !== me);
+        const slotBlock = Object.keys(labels).find((b) => b !== me && labels[b] !== YARD_LABEL);
         if (slotBlock) {
           try { await pinDaily(ws, s, slotBlock, me); } catch (e) { ui.note = `daily: ${e.message}`; log("pin daily failed", e.message); }
           Object.assign(labels, await labelsIn(ws, win.window_id));
         }
+      }
+
+      // An empty slot column always shows the placeholder; if its pane was closed, put it back
+      // beside daily.
+      const dailyBlock = Object.keys(labels).find((b) => labels[b] === DAILY_LABEL);
+      if (!s.slots.length && !idle() && dailyBlock) {
+        try {
+          await R.api("session.new_split", { anchor_id: dailyBlock, direction: "horizontal", side: "after", ratio: 0.5, focus: false, layout: idlePane }, ws);
+          Object.assign(labels, await labelsIn(ws, win.window_id));
+          log("placeholder restored beside daily");
+        } catch (e) { log("placeholder restore failed", e.message); }
+      }
+
+      // The yard sits under the board, in the same column. It restarts itself like the board.
+      if (!s.noYard && !Object.values(labels).includes(YARD_LABEL)) {
+        try {
+          await R.api("session.new_split", { anchor_id: me, direction: "vertical", side: "after", ratio: 1 - YARD_SHARE, focus: false, layout: yardPane }, ws);
+          Object.assign(labels, await labelsIn(ws, win.window_id));
+          const yard = Object.keys(labels).find((b) => labels[b] === YARD_LABEL);
+          if (yard) await R.api("session.resize_pane", { before_block_id: me, after_block_id: yard, direction: "vertical", ratio: 1 - YARD_SHARE }, ws).catch(() => {});
+          log("yard opened", yard);
+        } catch (e) { log("yard failed", e.message); }
       }
 
       const rows = rows0;
@@ -372,7 +398,7 @@ async function main() {
             const total = cols / (1 - (s.boardRatio ?? LEFT));
             s.collapsed = !s.collapsed;
             s.boardRatio = s.collapsed ? Math.min(0.97, 1 - THIN / total) : LEFT;
-            const left = Object.keys(labels).find((b) => b !== me);
+            const left = Object.keys(labels).find((b) => b !== me && labels[b] !== YARD_LABEL);
             if (left) await R.api("session.resize_pane", { before_block_id: left, after_block_id: me, direction: "horizontal", ratio: s.boardRatio }, ws);
             if (!s.collapsed) await R.api("session.focus_block", { block_id: me }, ws).catch(() => {});
             ui.collapsed = s.collapsed;

@@ -12,7 +12,7 @@ local DAILY = os.getenv("REX_DAILY_SESSION") or "giga-orch"
 local REX = os.getenv("REX_BIN") or "/opt/homebrew/bin/rex"
 local SHELL = "com.superlogical.terminal.shell"
 local SLOT_RATIO = 0.62 -- the slot's share of the width until daily is pinned (the board resizes then)
-local FIXED = { board = true, ["slot-idle"] = true, daily = true } -- blocks that are never the slot lead
+local FIXED = { board = true, ["slot-idle"] = true, daily = true, yard = true } -- blocks that are never the slot lead
 
 local function node_ws(...)
   local argv = { NODE, REX_CONFIG_REPO .. "/tui/workstation.js", ... }

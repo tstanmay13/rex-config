@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { yardLanes, laneBounds, laneAt, rescale, laneLabel } from "../tui/yard-model.js";
+import { yardLanes, laneAt, lanesThatFit, rescale, laneLabel } from "../tui/yard-model.js";
 
 // Field names match boardRows() and listAgents() (address, space, status).
 const rows = [
@@ -26,19 +26,14 @@ test("yardLanes gives each orchestrator a lane, sorted by name, with its workers
   assert.equal(lanes[1].mood, "working");
 });
 
-test("laneBounds splits the width and keeps sprites inside it", () => {
-  assert.deepEqual(laneBounds(0, 2, 80), { lo: 4, hi: 36 });
-  assert.deepEqual(laneBounds(1, 2, 80), { lo: 44, hi: 76 });
-  const narrow = laneBounds(0, 4, 20);
-  assert.ok(narrow.lo <= narrow.hi);
-});
-
-test("laneAt maps a clicked column to its lane", () => {
-  assert.equal(laneAt(1, 2, 80), 0);
-  assert.equal(laneAt(40, 2, 80), 0);
-  assert.equal(laneAt(41, 2, 80), 1);
-  assert.equal(laneAt(80, 2, 80), 1);
-  assert.equal(laneAt(5, 0, 80), -1);
+test("laneAt maps a clicked row to its lane; lanes stack from the top row", () => {
+  // Two lanes of 5 rows from row 3: rows 3-7 and 8-12.
+  assert.equal(laneAt(3, 2, 3, 5), 0);
+  assert.equal(laneAt(7, 2, 3, 5), 0);
+  assert.equal(laneAt(8, 2, 3, 5), 1);
+  assert.equal(laneAt(13, 2, 3, 5), -1);
+  assert.equal(laneAt(2, 2, 3, 5), -1);
+  assert.equal(lanesThatFit(22, 3, 5), 4);
 });
 
 test("rescale keeps the same fraction of the width", () => {

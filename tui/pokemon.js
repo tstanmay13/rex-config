@@ -2,6 +2,7 @@
 // Pokemon agents TUI strip for Rex: draws each Claude agent as a walking
 // PMDCollab sprite in a short bottom split. Kitty graphics when available,
 // half-block fallback when --ansi is passed or the kitty query fails.
+// The workstation has its own version, tui/yard.js.
 //
 // Usage: node tui/pokemon.js [--session LABEL] [--ansi]
 
@@ -11,9 +12,10 @@ import { loadBox, levelOf } from "./lib/box.js";
 import { mapAgents, evolve, lineOf, BASES } from "./lib/workflow.js";
 import {
   queryKitty, extractFrames, getFrameDelays,
-  kittyDisplayPNG, kittyDeletePlacement, kittyDeleteAll, allocPlacementId,
-  halfBlockRender,
+  kittyTransmit, kittyPlace, kittyUnplace, kittyFreeAll,
 } from "./kitty.js";
+import { rescale } from "./yard-model.js";
+import { imageCache } from "./lib/mon.js";
 import { loadSprite } from "./lib/sprites.js";
 import { exec, appHome } from "./lib/host.js";
 import { readFileSync, existsSync } from "node:fs";
@@ -35,9 +37,18 @@ const forceAnsi = args.includes("--ansi");
 // --- Terminal size ---
 let cols = process.stdout.columns || 80;
 let rows = process.stdout.rows || 6;
+// On resize, keep every Pokemon at the same fraction of the width, and redraw from scratch:
+// old placements and labels sit at cells that no longer line up.
 process.stdout.on("resize", () => {
+  const was = cols;
   cols = process.stdout.columns || 80;
   rows = process.stdout.rows || 6;
+  for (const m of Object.values(mons)) {
+    m.x = rescale(m.x, was, cols);
+    m.from = rescale(m.from, was, cols);
+    m.target = rescale(m.target, was, cols);
+  }
+  redraw = true;
 });
 
 // --- State ---
@@ -45,7 +56,10 @@ let agentList = [];
 let useKitty = false;
 const mons = {}; // address -> { x, dir, moving, target, from, start, dur, pauseUntil, mood, lastActive }
 const spriteFrames = {}; // dex -> { frames: [path], delays: [ms], current: 0 }
-const placements = {}; // address -> placementId
+const placements = {}; // address -> { pid, img }: where its sprite is shown now
+const images = imageCache(1000); // each frame is sent once, then only placed
+let nextPid = 1;
+let redraw = true; // clear the screen and send every image again on the next frame
 
 // --- Helpers ---
 function hash(s) {
@@ -234,6 +248,16 @@ function render() {
   const box = loadBox();
   const picks = assign(agentList);
   let buf = "\x1b[H"; // move to top-left
+  if (redraw) {
+    // Free every image and placement; they are sent again as they are drawn.
+    if (useKitty) buf += kittyFreeAll();
+    images.reset();
+    for (const k of Object.keys(placements)) delete placements[k];
+    buf += "\x1b[2J";
+    redraw = false;
+  }
+  // Text rows are redrawn each frame; clear them so old labels don't stay behind.
+  if (useKitty) for (let r = 1; r <= rows; r++) buf += `\x1b[${r};1H\x1b[2K`;
 
   // Ground line at row (rows - 2), names at row (rows - 1)
   const groundRow = Math.max(1, rows - 2);
@@ -274,14 +298,15 @@ function renderKitty(sorted, picks, box, groundRow, nameRow, now) {
       anim.current = (anim.current + 1) % anim.frames.length;
       const framePath = anim.frames[anim.current];
 
-      // Get or allocate placement id
-      if (!placements[a.address]) placements[a.address] = allocPlacementId();
-      const pid = placements[a.address];
-
-      // Delete old placement, draw new
-      buf += kittyDeletePlacement(pid);
+      // Move this agent's placement to the new frame: remove the old one, place the new.
+      const [img, send] = images.id(framePath);
+      buf += send;
+      const was = placements[a.address];
+      if (was) buf += kittyUnplace(was.img, was.pid);
+      const pid = was?.pid ?? nextPid++;
       const spriteRow = Math.max(1, groundRow - 3);
-      buf += kittyDisplayPNG(framePath, spriteRow, Math.max(1, m.x - 4), pid);
+      buf += kittyPlace(img, pid, spriteRow, Math.max(1, m.x - 4));
+      placements[a.address] = { img, pid };
     }
 
     // Name + level under sprite
@@ -291,6 +316,10 @@ function renderKitty(sorted, picks, box, groundRow, nameRow, now) {
     buf += `\x1b[${nameRow};${Math.max(1, m.x - Math.floor(label.length / 2))}H`;
     buf += `\x1b[90m${label}\x1b[0m`;
   }
+
+  // Agents that left: remove their sprites.
+  const here = new Set(sorted.map((a) => a.address));
+  for (const [addr, p] of Object.entries(placements)) if (!here.has(addr)) { buf += kittyUnplace(p.img, p.pid); delete placements[addr]; }
 
   // Status indicators
   for (const a of sorted) {
@@ -456,7 +485,7 @@ async function main() {
     clearInterval(frameTimer);
     disableMouse();
     showCursor();
-    if (useKitty) process.stdout.write(kittyDeleteAll());
+    if (useKitty) process.stdout.write(kittyFreeAll());
     process.stdout.write("\x1b[2J\x1b[H");
   }
 

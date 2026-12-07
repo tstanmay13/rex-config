@@ -24,19 +24,15 @@ export function yardLanes(rows = [], agents = []) {
     });
 }
 
-// Columns [lo, hi] that lane i of n may walk in, leaving `pad` columns at each edge for the sprite.
-export function laneBounds(i, n, cols, pad = 4) {
-  const w = cols / Math.max(1, n);
-  const lo = Math.floor(i * w) + pad;
-  const hi = Math.floor((i + 1) * w) - pad;
-  return hi > lo ? { lo, hi } : { lo: Math.floor((i + 0.5) * w), hi: Math.floor((i + 0.5) * w) };
+// Lanes are stacked top to bottom, `height` rows each, starting at row `top` (rows count from
+// 1). Which lane a clicked row falls in, or -1 outside every lane.
+export function laneAt(row, n, top, height) {
+  const i = Math.floor((row - top) / height);
+  return row >= top && i < n ? i : -1;
 }
 
-// Which lane a 1-based column falls in.
-export function laneAt(col, n, cols) {
-  if (n <= 0) return -1;
-  return Math.min(n - 1, Math.max(0, Math.floor(((col - 1) / Math.max(1, cols)) * n)));
-}
+// How many lanes of `height` rows fit between row `top` and the last row.
+export const lanesThatFit = (rows, top, height) => Math.max(0, Math.floor((rows - top + 1) / height));
 
 // Keep a position at the same fraction of the width when the pane is resized.
 export function rescale(x, from, to) {
