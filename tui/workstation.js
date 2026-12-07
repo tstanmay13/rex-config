@@ -414,7 +414,8 @@ async function main() {
       const typing = {};
       for (const x of s.slots) {
         const c = await exec("rex", ["capture", "-s", ws, "-b", x.block]);
-        typing[x.block] = c.code === 0 && promptText(c.stdout) !== "";
+        // A focused lead counts as typing: you may be about to answer it.
+        typing[x.block] = (c.code === 0 && promptText(c.stdout) !== "") || win.focused_block_id === x.block;
       }
       const plan = planSlots({ slots: s.slots, rows, typing, held: s.held });
       if (plan.send.length || plan.pull.length) log("slots", "send", plan.send.join(",") || "-", "pull", plan.pull.join(",") || "-");

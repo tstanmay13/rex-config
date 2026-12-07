@@ -66,9 +66,12 @@ test("planSlots never sends a lead home while you are typing in it, or while it 
   assert.deepEqual(p.slots.map((s) => [s.block, s.leftAt]), [["a", undefined], ["b", undefined]]);
 });
 
-test("planSlots keeps a lead you brought in until it has needed you and been answered", () => {
-  const p = planSlots({ slots: [{ block: "a", manual: true, leftAt: 0 }], rows: [row("a", "working")], now: 10 * GRACE_MS });
+test("a lead you brought in stays a minute, or while you type or focus it, then leaves", async () => {
+  const { MANUAL_GRACE_MS } = await import("../tui/workstation-model.js");
+  const p = planSlots({ slots: [{ block: "a", manual: true, leftAt: 0 }], rows: [row("a", "working")], now: MANUAL_GRACE_MS - 1 });
   assert.deepEqual(p.send, []);
+  assert.deepEqual(planSlots({ slots: p.slots, rows: [row("a", "working")], now: MANUAL_GRACE_MS }).send, ["a"]);
+  assert.deepEqual(planSlots({ slots: p.slots, rows: [row("a", "working")], typing: { a: true }, now: 10 * MANUAL_GRACE_MS }).send, []);
   const asked = planSlots({ slots: p.slots, rows: [row("a", "ask")], now: 10 * GRACE_MS });
   assert.equal(asked.slots[0].manual, undefined);
 });

@@ -80,25 +80,27 @@ export function boardRows(leads, forYou = {}, review = {}) {
 }
 
 export const MAX_SLOTS = 3;
+export const MANUAL_GRACE_MS = 60_000;
 
 // Who sits in the slot column. Every lead that needs you is there (up to `max`, stacked); one
 // that stops needing you leaves after GRACE_MS, so an empty column means nothing needs you.
 //   slots:  [{ block, leftAt?, manual? }]   typing: { block: true } when its prompt has text
 //   held:   leads you sent home, see holdLeads()
-// A lead never leaves while you have text in its prompt. One you brought in yourself (manual)
-// stays until you send it home, or until it has needed you and you've answered it.
+// A lead never leaves while you have text in its prompt or its pane has focus (`typing`). One
+// you brought in yourself (manual) gets MANUAL_GRACE_MS instead, so you can talk to it, but it
+// still leaves once nothing needs you: an empty column always means nothing does.
 // Returns { send: [blocks], pull: [blocks], slots }.
 export function planSlots({ slots = [], rows = [], typing = {}, now = Date.now(), held = {}, max = MAX_SLOTS }) {
   const live = new Set(rows.filter((r) => r.state !== "gone").map((r) => r.block));
   const waiting = rows.filter((r) => needsYou(r) && !(Object.hasOwn(held, r.block) && held[r.block] === waitKey(r))).map((r) => r.block);
   const keep = [], send = [];
   for (const s of slots) {
-    if (!live.has(s.block) && !s.manual) send.push(s.block);
+    if (!live.has(s.block)) send.push(s.block);
     else if (waiting.includes(s.block)) keep.push({ block: s.block, origin: s.origin });
-    else if (typing[s.block] || s.manual) keep.push({ ...s, leftAt: undefined });
+    else if (typing[s.block]) keep.push({ ...s, leftAt: undefined });
     else {
       const leftAt = s.leftAt ?? now;
-      if (now - leftAt < GRACE_MS) keep.push({ ...s, leftAt }); else send.push(s.block);
+      if (now - leftAt < (s.manual ? MANUAL_GRACE_MS : GRACE_MS)) keep.push({ ...s, leftAt }); else send.push(s.block);
     }
   }
   const here = new Set(keep.map((s) => s.block));
