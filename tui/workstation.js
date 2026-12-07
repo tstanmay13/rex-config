@@ -23,7 +23,7 @@ import { spawn, execFile } from "node:child_process";
 import { stateHome, exec } from "./lib/host.js";
 import { listAgents } from "./agents.js";
 import { listRuns, ROOTS } from "./runs.js";
-import { forYouByRun } from "./board-model.js";
+import { forYouByRun, reviewByRun } from "./board-model.js";
 import { findLeads, boardRows, planSlot, holdLeads, needsYou, promptText, lastReply, ago } from "./workstation-model.js";
 import * as R from "./rex-moves.js";
 
@@ -114,7 +114,10 @@ const C = { // Catppuccin Mocha
 const ICON = {
   perm: [C.red, "!", "wants permission"], ask: [C.peach, "?", "asking you"], turn: [C.yellow, "⚑", "waiting on you"],
   working: [C.green, "●", "working"], idle: [C.dim, "○", "idle"], gone: [C.dim, "✗", "pane closed"],
+  review: [C.blue, "◷", "in review"],
 };
+// A row's review lines: "#20609 … — Platform, required [U1]" shown as "U1: #20609 …".
+const reviewText = (x) => `${x.unit ? `${x.unit}: ` : ""}${x.ask}`;
 const vis = (s) => [...s.replace(/\x1b\[[0-9;]*m/g, "")].length;
 const fit = (s, n) => ([...s].length > n ? [...s].slice(0, Math.max(0, n - 1)).join("") + "…" : s);
 function wrap(text, n) {
@@ -132,10 +135,12 @@ function wrap(text, n) {
 }
 
 function rowLines(r, ui, cols) {
-  const [col, ic, word] = ICON[r.turn && !r.forYou.length ? "idle" : r.state] ?? ICON.idle;
-  const here = ui.slot === r.block ? `${C.mauve}▶ ` : "  ";
   const need = needsYou(r);
-  const right = need && r.since ? `${col}${ago(r.since)}` : `${C.dim}${r.state === "turn" ? "done" : word}`;
+  // Not waiting on you but on someone else's review: its own tag, never "needs you".
+  const inReview = !need && r.review.length > 0 && r.state !== "working";
+  const [col, ic, word] = ICON[inReview ? "review" : r.state === "turn" && !r.forYou.length ? "idle" : r.state] ?? ICON.idle;
+  const here = ui.slot === r.block ? `${C.mauve}▶ ` : "  ";
+  const right = need && r.since ? `${col}${ago(r.since)}` : inReview ? `${C.blue}in review` : `${C.dim}${r.state === "turn" ? "done" : word}`;
   // Fit the plain name, not the coloured string: escape codes would count against the width.
   const lead = `${here}${col}${ic}${C.off} `;
   const name = `${lead}${C.text}${C.bold}${fit(r.short, cols - vis(lead) - vis(right) - 3)}${C.off}`;
@@ -143,9 +148,10 @@ function rowLines(r, ui, cols) {
   const first = r.forYou[0];
   const what = r.state === "perm" || r.state === "ask" ? r.text || word
     : first ? `${first.unit ? `${first.unit}: ` : ""}${first.ask || first.key}${r.forYou.length > 1 ? `  (+${r.forYou.length - 1} more)` : ""}`
+    : r.review.length ? reviewText(r.review[0]) + (r.review.length > 1 ? `  (+${r.review.length - 1} more)` : "")
     : r.agent?.title || word;
   const lines = [head, `    ${need ? C.sub : C.dim}${fit(String(what).replace(/\s+/g, " "), cols - 5)}${C.off}`];
-  if (ui.open.has(r.run)) {
+  if (!ui.closed.has(r.run)) {
     const ctx = ui.ctx[r.run];
     const w = cols - 8; // 6 columns of indent, plus margin for a leading space kept by wrap()
     const sec = (t) => lines.push(`    ${C.mauve}${t}${C.off}`);
@@ -153,6 +159,10 @@ function rowLines(r, ui, cols) {
     if (r.forYou.length) {
       sec("For you");
       for (const x of r.forYou) for (const [i, l] of wrap(`${x.unit ? `${x.unit}: ` : ""}${x.ask || x.key}`, w - 2).entries()) lines.push(`      ${C.yellow}${i ? " " : "⚑"}${C.off} ${C.text}${l}${C.off}`);
+    }
+    if (r.review.length) {
+      sec("Waiting on review");
+      for (const x of r.review) for (const [i, l] of wrap(reviewText(x), w - 2).entries()) lines.push(`      ${C.blue}${i ? " " : "◷"}${C.off} ${C.sub}${l}${C.off}`);
     }
     sec("Last message");
     if (!ctx) lines.push(`      ${C.dim}loading…${C.off}`);
@@ -168,7 +178,9 @@ function render(ui) {
   const rows = process.stdout.rows || 20;
   const waiting = ui.rows.filter(needsYou).length;
   const title = `${C.mauve}${C.bold} ORCHESTRATORS${C.off}`;
-  const count = waiting ? `${C.peach}${waiting} need${waiting === 1 ? "s" : ""} you` : `${C.green}nothing waiting`;
+  const reviewing = ui.rows.filter((r) => !needsYou(r) && r.review.length).length;
+  const count = [waiting ? `${C.peach}${waiting} need${waiting === 1 ? "s" : ""} you` : `${C.green}nothing needs you`,
+    reviewing ? `${C.blue}${reviewing} in review` : ""].filter(Boolean).join(`${C.dim} · `);
   const out = [`${title}${" ".repeat(Math.max(1, cols - vis(title) - vis(count) - 1))}${count}${C.off}`, `${C.dim}${"─".repeat(cols)}${C.off}`];
   if (!ui.rows.length) out.push(`${C.dim} No orchestrator has recorded its Rex session yet (orchestrate 0.1.7).${C.off}`);
   // Lay out every row, then scroll so the selected row's top is visible.
@@ -184,7 +196,7 @@ function render(ui) {
   for (const [i, l] of flat.slice(from, from + room)) out.push(`${i === ui.sel ? C.sel : ""} ${l}`);
   while (out.length < rows - 1) out.push("");
   const note = ui.note ? `${C.yellow}${fit(ui.note, 50)}${C.off}  ` : "";
-  out.push(`${note}${C.dim}⏎ answer it here · space context · o open PR · r refresh${C.off}`);
+  out.push(`${note}${C.dim}⏎ answer in the slot · space fold · o open PR · r refresh${C.off}`);
   process.stdout.write("\x1b[H" + out.slice(0, rows).map((l) => l + "\x1b[K" + C.off).join("\n"));
 }
 
@@ -194,12 +206,12 @@ async function main() {
   if (!me) { console.error("workstation.js runs inside the workstation's board pane (REX_BLOCK is unset)."); process.exit(1); }
   mkdirSync(stateHome(), { recursive: true });
   writeFileSync(PIDFILE(), String(process.pid));
-  const ui = { rows: [], sel: 0, open: new Set(), ctx: {}, slot: null, note: "" };
+  const ui = { rows: [], sel: 0, closed: new Set(), ctx: {}, slot: null, note: "" }; // rows start expanded
   let busy = false, again = false;
 
   async function context(rows) {
     for (const r of rows) {
-      if (!ui.open.has(r.run) || !r.agent) continue;
+      if (ui.closed.has(r.run) || !r.agent) continue;
       const c = await exec("rex", ["capture", "-s", r.agent.space, "-b", r.block, "--unwrap"]);
       if (c.code === 0) ui.ctx[r.run] = lastReply(c.stdout, 60);
     }
@@ -229,7 +241,7 @@ async function main() {
 
       const agents = await listAgents();
       const runs = await listRuns();
-      const rows = boardRows(findLeads(runs, agents), forYouByRun(runs));
+      const rows = boardRows(findLeads(runs, agents), forYouByRun(runs), reviewByRun(runs));
 
       s.held = holdLeads(s.held, rows);
       for (const q of takeRequests()) {
@@ -304,12 +316,12 @@ async function main() {
     else if (k === "k" || k === "\x1b[A") ui.sel = Math.max(ui.sel - 1, 0);
     else if (k === "r") pass();
     else if (row && (k === " " || k === "\x1b[C" || k === "\x1b[D")) {
-      if (ui.open.has(row.run) && k !== "\x1b[C") ui.open.delete(row.run);
-      else { ui.open.add(row.run); pass(); }
+      if (!ui.closed.has(row.run) && k !== "\x1b[C") ui.closed.add(row.run);
+      else { ui.closed.delete(row.run); pass(); }
     } else if (row && k === "\r") {
       if (row.agent) { request({ bring: row.block }); pass(); } else ui.note = "that lead's pane is closed";
     } else if (row && k === "o") {
-      const x = row.forYou.find((f) => f.url || f.pr);
+      const x = [...row.forYou, ...row.review].find((f) => f.url || f.pr);
       if (x) execFile("open", [x.url ?? `https://github.com/search?q=${x.pr}&type=pullrequests`]);
       else ui.note = "no PR listed for you on this run";
     }

@@ -84,9 +84,14 @@ export function strictWord(status) {
 // The "## For you" section (orchestrate 9e8d2e0): the human's to-do list, one "- " line per
 // action. Returns the lines, [] when the heading is there with nothing under it (nothing for
 // you), or null when the run has no such heading (an older run: use its status words instead).
-export function forYouSection(md) {
+export const forYouSection = (md) => section(md, "For you");
+// "## Waiting on review": PRs whose required review is someone else's (orchestrate 0.1.8+).
+export const reviewSection = (md) => section(md, "Waiting on review");
+
+// The bullet lines of one "## <heading>" section, or null when the section is missing.
+export function section(md, heading) {
   const lines = String(md ?? "").split("\n");
-  const at = lines.findIndex((l) => /^##\s+For you\s*$/i.test(l.trim()));
+  const at = lines.findIndex((l) => l.trim().toLowerCase() === `## ${heading}`.toLowerCase());
   if (at < 0) return null;
   const out = [];
   for (const l of lines.slice(at + 1)) {

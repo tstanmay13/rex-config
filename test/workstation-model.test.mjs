@@ -119,3 +119,13 @@ test("a lead sent home stays home until its status changes", () => {
   assert.deepEqual(holdLeads(held, later), {});
   assert.equal(planSlot({ slot: null, rows: later, held: holdLeads(held, later) }).pull, "b:a");
 });
+
+test("a PR waiting on someone else's review is not a need, and its section parses", async () => {
+  const { reviewByRun } = await import("../tui/board-model.js");
+  const text = "# State\n\n## For you\n\n## Waiting on review\n- #20609 Valkey idempotency — Platform team, required [U1]\n\n## Units\n";
+  const review = reviewByRun([{ run: "2026-12-01-idem", text }]);
+  assert.deepEqual(review["2026-12-01-idem"], [{ unit: "U1", ask: "#20609 Valkey idempotency — Platform team, required", pr: "20609", url: null }]);
+  const [row] = boardRows([{ run: "2026-12-01-idem", short: "idem", block: "b:1", agent: null }], {}, review);
+  assert.equal(row.review.length, 1);
+  assert.equal(needsYou({ ...row, state: "turn" }), false);
+});

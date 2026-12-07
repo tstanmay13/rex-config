@@ -64,8 +64,8 @@ export const needsYou = (row) => row.state === "perm" || row.state === "ask" || 
 
 // The board: one row per lead, those needing you first (permission prompts, then questions,
 // then finished turns), oldest wait first; then the rest.
-export function boardRows(leads, forYou = {}) {
-  const rows = leads.map((l) => ({ ...l, ...leadState(l.agent), forYou: forYou[l.run] ?? [] }));
+export function boardRows(leads, forYou = {}, review = {}) {
+  const rows = leads.map((l) => ({ ...l, ...leadState(l.agent), forYou: forYou[l.run] ?? [], review: review[l.run] ?? [] }));
   return rows.sort((a, b) => {
     const na = needsYou(a) ? 0 : 1, nb = needsYou(b) ? 0 : 1;
     if (na !== nb) return na - nb;

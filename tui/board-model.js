@@ -1,7 +1,7 @@
 // board-model.js — pure functions that turn orchestrate runs into the board view model.
 // No I/O; reuses tui/lib/state.js, forYou.js, activity.js unchanged.
 
-import { tables, runAsk, orchWord, strictWord, prNumber, forYouSection } from "./lib/state.js";
+import { tables, runAsk, orchWord, strictWord, prNumber, forYouSection, reviewSection } from "./lib/state.js";
 import { forYouItems } from "./lib/forYou.js";
 import { snapshot, record } from "./lib/activity.js";
 
@@ -98,6 +98,27 @@ export function forYouByRun(runs) {
       ask: runAsk(r.text),
       forYou: forYouSection(r.text),
     }, strictWord, prNumber);
+  }
+  return byRun;
+}
+
+// PRs waiting on someone else's required review, per run: { unit, ask, pr, url }. Not the
+// human's to-do, so they never count as "for you" and never alert.
+export function reviewByRun(runs) {
+  const byRun = {};
+  for (const r of runs) {
+    if (!r.text || /^\*\*Closed:\*\*/m.test(r.text)) continue;
+    const lines = reviewSection(r.text);
+    if (!lines?.length) continue;
+    byRun[r.run] = lines.map((text) => {
+      const url = (/https:\/\/github\.com\/[^\s)\]]+\/pull\/\d+/.exec(text) ?? [null])[0];
+      return {
+        unit: (/\[([^\]]+)\]\s*$/.exec(text) ?? [])[1] ?? "",
+        ask: text.replace(/\s*\[[^\]]+\]\s*$/, ""),
+        pr: (/(?<![\w\/])#(\d{3,})\b/.exec(text) ?? [])[1] ?? null,
+        url,
+      };
+    });
   }
   return byRun;
 }
