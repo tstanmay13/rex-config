@@ -94,7 +94,7 @@ export async function findLeads() {
 
 // What Rex holds for a pane's orchestrate record: its message, "" if absent, null if unknown.
 async function currentPill(agent) {
-  const r = await exec("rex", ["block", "call", "-b", agent.address, "program_status"]);
+  const r = await exec("rex", ["block", "call", "-s", agent.space, "-b", agent.address, "program_status"]);
   if (r.code !== 0) return null;
   try {
     const rec = (JSON.parse(r.stdout).records ?? []).find((x) => x.id === RECORD);

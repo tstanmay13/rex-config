@@ -53,7 +53,7 @@ async function soloWindow(block, session, label) {
   }, session);
   const temp = w.block_ids[0];
   await api("session.move_block", { block_id: block, anchor_block_id: temp }, session);
-  await exec("rex", ["block", "close", temp]);
+  await exec("rex", ["block", "close", "-s", session, temp]);
   return w.window_id;
 }
 

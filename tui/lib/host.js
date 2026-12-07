@@ -13,6 +13,10 @@ export const home = () => homedir();
 export const appHome = () =>
   process.env.REX_CONFIG_DATA ?? join(process.env.XDG_DATA_HOME ?? join(homedir(), ".local/share"), "rex-config");
 
+// Where runtime state lives: the desk's parked panes, worktree logs.
+export const stateHome = () =>
+  process.env.REX_CONFIG_STATE ?? join(process.env.XDG_STATE_HOME ?? join(homedir(), ".local/state"), "rex-config");
+
 export const readTextFile = (path) => readFile(path, "utf8");
 
 // Resolves to { code, stdout, stderr } like Herdr's exec; a missing program is code 127.

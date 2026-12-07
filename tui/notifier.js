@@ -4,46 +4,16 @@
 // Usage: node tui/notifier.js [--once]
 //   --once: one pass, then exit (for tests / cron).
 
-import { readdir, stat, readFile } from "node:fs/promises";
 import { watch } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
 import { execFile } from "node:child_process";
 import { forYouByRun, computeFlags } from "./board-model.js";
 import { shared, setShared } from "./lib/host.js";
 import { newItems, notice } from "./lib/forYou.js";
 import { publish } from "./orchestrators.js";
+import { ROOTS, listRuns } from "./runs.js";
 
 
 const SEEN = "job-panel.forYou.seen";
-
-// ---------- runs root dirs ----------
-const ROOTS = () => {
-  if (process.env.REX_CONFIG_RUNS) return process.env.REX_CONFIG_RUNS.split(":");
-  return [
-    join(homedir(), ".config/agent-orchestrate/runs"),
-    join(homedir(), ".claude/orchestrate/runs"),
-  ];
-};
-
-// ---------- list runs ----------
-async function listRuns() {
-  const runs = [];
-  for (const root of ROOTS()) {
-    let entries;
-    try { entries = await readdir(root, { withFileTypes: true }); } catch { continue; }
-    for (const e of entries) {
-      if (!e.isDirectory()) continue;
-      const p = join(root, e.name, "state.md");
-      try {
-        const s = await stat(p);
-        const text = await readFile(p, "utf8");
-        runs.push({ run: e.name, path: p, mtime: s.mtimeMs / 1000, text });
-      } catch { /* no state.md */ }
-    }
-  }
-  return runs.sort((a, b) => b.mtime - a.mtime);
-}
 
 // ---------- notify via osascript ----------
 function macNotify(title, body) {
