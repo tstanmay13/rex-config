@@ -509,6 +509,9 @@ async function main() {
       else if (btn !== 0 || !press) return;
       else if (ui.collapsed) { request({ toggleBoard: true }); pass(); return; } // a click opens the strip
       else {
+        // Rex hands the click to us without moving keyboard focus here, so take it: otherwise
+        // keys pressed after a click (p, space, o) go to whichever pane had focus before.
+        wsId().then((ws) => ws && R.api("session.focus_block", { block_id: me }, ws)).catch(() => {});
         const i = ui.lineMap?.[row];
         if (i == null) return;
         const now = Date.now();
