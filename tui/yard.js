@@ -1,10 +1,16 @@
 #!/usr/bin/env node
-// yard.js: the workstation's Pokémon yard, under the board. One lane per orchestrator, stacked
-// top to bottom, with the lead and its workers walking in it. They walk while working, stand
-// with "!" when they need you, and doze when idle a while. No names on screen: hover over a
-// Pokémon for who it is, its level and how far it is from evolving. Merged units pay XP (the
-// box, lib/box.js), and a Pokémon that reaches its evolution level flashes into its new form.
-// Double-click a lane to bring that lead into the slot column, as on the board.
+// yard.js: the workstation's Pokémon yard, under the board. An open meadow, not rows: each
+// orchestrator has a camp somewhere in the field and wanders around it, and its workers and
+// verifiers roam loosely around their lead, so each run reads as a little herd.
+//
+//   working  walks briskly          idle  ambles, then dozes off (z) after a few minutes
+//   needs you  hops in place with a "!" over its head
+//   evolving  stands still, flickers between forms, sparkles
+//
+// Lower Pokémon draw in front of higher ones. No names on screen: hover over a Pokémon for
+// its form, level, run, role, what it's doing and how far it is from evolving. Double-click
+// one to bring its lead into the slot column. Merged units and reviews pay XP into the box
+// (lib/box.js) once a minute; Lv 16 and 32 evolve.
 //
 // Usage: node tui/yard.js   (the workstation opens it; q quits)
 
@@ -13,37 +19,40 @@ import { listAgents } from "./agents.js";
 import { listRuns } from "./runs.js";
 import { forYouByRun } from "./board-model.js";
 import { findLeads, boardRows } from "./workstation-model.js";
-import { yardLanes, laneAt, lanesThatFit, rescale } from "./yard-model.js";
+import { yardHerds, camp as campIn, hitAt, rescale } from "./yard-model.js";
 import { queryKitty, kittyPlace, kittyUnplace, kittyFreeAll } from "./kitty.js";
-import { assign, nextEvolution, animsOf, animKey, imageCache, newWalker, step, clamp, hash } from "./lib/mon.js";
+import { assign, nextEvolution, animsOf, animKey, imageCache, clamp, hash } from "./lib/mon.js";
 import { loadBox, saveBox, settle } from "./lib/box.js";
 import { loadRuns, mapAgents } from "./lib/workflow.js";
 import { nameOf } from "./lib/names.js";
 
 const NODE = process.execPath;
 const BOARD = new URL("./workstation.js", import.meta.url).pathname;
-const TOP = 1;
-const LANE = 4; // rows per lane: one for the tooltip and "!", three of sprites
 const SPRITE = { cols: 6, rows: 3 }; // a sprite's size in cells
 const MIN_COLS = 20; // narrower (the board collapsed): draw nothing
-const POLL_MS = 3000, XP_MS = 60_000, TICK_MS = 100, SLEEP_AFTER = 3 * 60_000, EVOLVE_MS = 4000;
+const POLL_MS = 3000, XP_MS = 60_000, TICK_MS = 80, SLEEP_AFTER = 3 * 60_000, EVOLVE_MS = 4000;
+const SPEED = { working: 7, idle: 2.2 }; // columns per second; rows move at half that
 const C = {
   text: "\x1b[38;2;205;214;244m", dim: "\x1b[38;2;108;112;134m", peach: "\x1b[38;2;250;179;135m",
-  green: "\x1b[38;2;166;227;161m", yellow: "\x1b[38;2;249;226;175m",
+  green: "\x1b[38;2;166;227;161m", yellow: "\x1b[38;2;249;226;175m", grass: "\x1b[38;2;64;99;72m",
+  grass2: "\x1b[38;2;88;130;92m", pink: "\x1b[38;2;245;194;231m", sky: "\x1b[38;2;137;180;250m",
   bold: "\x1b[1m", off: "\x1b[0m",
 };
 
 let cols = process.stdout.columns || 40, rows = process.stdout.rows || 20;
-let lanes = [];
-let picks = {}; // address -> { line, level, dex, xp }, from the box at the last poll
-let who = {}; // address -> { role, label, session } from orchestrate's state, for the tooltip
+let herds = []; // yardHerds(): one per orchestrator, with its workers
+let picks = {}; // address -> { line, level, dex, xp }, from the box
+let who = {}; // address -> { role, label, session } from orchestrate's state
 let kitty = false;
-const mons = {}; // address -> walker + { frame, frameAt, lastActive, dex, prev, evolveUntil }
-const shown = {}; // address -> { img, pid, x, row }: its placement on screen now
+const mons = {}; // address -> { x, y, tx, ty, fx, fy, start, dur, moving, pauseUntil, dir, frame, frameAt, lastActive, dex, prev, evolveUntil }
+const shown = {}; // address -> { img, pid, x, y }
 let nextPid = 1;
 const images = imageCache(2000);
-let redraw = true;
-let hover = null; // { row, col } of the mouse
+let redraw = true, lastText = "", lastCells = []; // lastCells: [row, col, width] of text drawn last frame
+let hover = null; // { row, col }
+
+const rand = (lo, hi) => lo + Math.random() * (hi - lo);
+const vis = (s) => [...s.replace(/\x1b\[[0-9;]*m/g, "")].length;
 
 function freeAll() {
   if (kitty) process.stdout.write(kittyFreeAll());
@@ -51,20 +60,47 @@ function freeAll() {
   for (const k of Object.keys(shown)) delete shown[k];
 }
 
-// Who walks in a lane: the lead first, then its workers, as many as fit across the pane.
-function members(lane) {
-  const room = Math.max(1, Math.floor((cols - 2) / 4));
-  return [{ address: lane.block, mood: lane.mood, lead: true }, ...lane.workers].slice(0, room);
+// ---------- the field ----------
+// Where sprites may stand: their top-left cell stays inside the pane.
+const field = () => ({ x0: 1, x1: Math.max(1, cols - SPRITE.cols), y0: 2, y1: Math.max(2, rows - SPRITE.rows) });
+
+const camp = (i, n) => campIn(i, n, field());
+
+// Grass, a few flowers and pebbles: fixed for a pane size, so the meadow doesn't flicker.
+let meadow = { key: "", items: [] };
+function scenery() {
+  const key = `${cols}x${rows}`;
+  if (meadow.key === key) return meadow.items;
+  const items = [];
+  const tufts = [["ᵛ", C.grass], ["ʷ", C.grass], ["·", C.grass2], ["ˬ", C.grass], ["⸒", C.grass2], ["‚", C.grass]];
+  for (let y = 2; y <= rows; y++) {
+    for (let x = 1; x < cols; x++) {
+      const h = hash(`${x},${y}`) % 1000;
+      if (h < 38) items.push({ y, x, s: `${tufts[h % tufts.length][1]}${tufts[h % tufts.length][0]}` });
+      else if (h < 41) items.push({ y, x, s: `${h % 2 ? C.pink : C.yellow}${h % 3 ? "✿" : "❀"}` });
+      else if (h < 43) items.push({ y, x, s: `${C.dim}∘` });
+    }
+  }
+  return (meadow = { key, items }).items;
 }
-const everyone = () => lanes.slice(0, lanesThatFit(rows, TOP, LANE)).flatMap((l, i) => members(l).map((m) => ({ ...m, lane: i, run: l.short })));
+
+// ---------- who is in the field ----------
+function everyone() {
+  const out = [];
+  herds.forEach((h, i) => {
+    out.push({ address: h.block, mood: h.mood, lead: true, herd: i, run: h.short, leadBlock: h.block });
+    for (const w of h.workers) out.push({ ...w, herd: i, run: h.short, leadBlock: h.block });
+  });
+  return out;
+}
 const entries = () => everyone().map((m) => ({ address: m.address, session: who[m.address]?.session }));
 
 async function poll() {
   try {
     const [runs, agents] = await Promise.all([listRuns(), listAgents()]);
-    lanes = yardLanes(boardRows(findLeads(runs, agents), forYouByRun(runs)), agents);
+    herds = yardHerds(boardRows(findLeads(runs, agents), forYouByRun(runs)), agents);
     picks = assign(entries());
-  } catch { /* keep the last lanes */ }
+  } catch { /* keep the last herds */ }
 }
 
 // XP: pay merged units and reviews into the box, as the Herdr plugin did. loadRuns asks GitHub
@@ -83,83 +119,160 @@ async function payXp() {
   } catch { /* try again next minute */ }
 }
 
-// The tooltip for a Pokémon: its form, level, run and role, what it's doing, and evolution.
+// ---------- movement ----------
+// A lead roams its camp; a worker roams near wherever its lead is now.
+function pickTarget(m, w, now) {
+  const f = field();
+  const n = herds.length || 1;
+  let cx, cy, rx, ry;
+  if (m.lead) ({ cx, cy, rx, ry } = camp(m.herd, n));
+  else {
+    const lead = mons[m.leadBlock];
+    ({ cx, cy } = lead ? { cx: lead.x, cy: lead.y } : camp(m.herd, n));
+    rx = Math.min(12, cols / 3); ry = 3;
+  }
+  return { tx: Math.round(clamp(cx + rand(-rx, rx), f.x0, f.x1)), ty: Math.round(clamp(cy + rand(-ry, ry), f.y0, f.y1)) };
+}
+
+function move(m, w, mood, now) {
+  const walks = mood === "working" || mood === "idle";
+  if (w.moving) {
+    const t = clamp((now - w.start) / w.dur, 0, 1);
+    // Ease in and out, so they set off and arrive gently.
+    const e = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
+    w.x = Math.round(w.fx + (w.tx - w.fx) * e);
+    w.y = Math.round(w.fy + (w.ty - w.fy) * e);
+    if (t >= 1 || !walks) {
+      w.moving = false;
+      w.pauseUntil = now + (mood === "working" ? rand(400, 2200) : rand(3000, 11000));
+    }
+  } else if (walks && now >= w.pauseUntil) {
+    const { tx, ty } = pickTarget(m, w, now);
+    const dist = Math.hypot(tx - w.x, (ty - w.y) * 2);
+    if (dist >= 3) {
+      Object.assign(w, { fx: w.x, fy: w.y, tx, ty, start: now, moving: true, dur: (dist / (SPEED[mood] ?? SPEED.idle)) * 1000 });
+      if (tx !== w.x) w.dir = tx > w.x ? "r" : "l";
+    } else w.pauseUntil = now + rand(800, 2500);
+  }
+  const f = field();
+  w.x = clamp(w.x, f.x0, f.x1);
+  w.y = clamp(w.y, f.y0, f.y1);
+}
+
+const spriteAt = (row, col) => hitAt(Object.entries(mons).map(([key, w]) => ({ key, x: w.x, y: w.y })), row, col, SPRITE);
+
+// ---------- tooltip ----------
 function tooltip(m, w) {
-  const p = m && picks[m.address];
+  const p = picks[m.address];
   if (!p) return "";
   const at = nextEvolution(p.line, p.level, hash(m.address));
   const role = m.lead ? "lead" : who[m.address]?.label ?? "worker";
   const mood = m.mood === "blocked" ? `${C.peach}needs you` : m.mood === "working" ? `${C.green}working` : `${C.dim}${m.mood}`;
-  const evo = w?.evolveUntil > Date.now() ? `${C.yellow}${C.bold}evolved!` : at ? `${C.dim}${at - p.level} lv to evolve` : `${C.dim}fully evolved`;
-  return `${C.text}${C.bold}${nameOf(p.dex)}${C.off} ${C.dim}Lv${p.level} · ${m.run} ${role} · ${mood}${C.off}${C.dim} · ${evo}${C.off}`;
+  const evo = w?.evolveUntil > Date.now() ? `${C.yellow}${C.bold}✦ evolved!` : at ? `${C.dim}${at - p.level} lv to evolve` : `${C.dim}fully evolved`;
+  return `${C.text}${C.bold}${nameOf(p.dex)}${C.off}${C.dim} Lv${p.level} · ${m.run} ${role} · ${mood}${C.dim} · ${evo}${C.off}`;
 }
 
+// ---------- drawing ----------
 function frame() {
   const now = Date.now();
   let out = "";
-  if (redraw) { freeAll(); out += "\x1b[2J"; redraw = false; }
+  if (redraw) { freeAll(); out += "\x1b[2J"; lastText = ""; lastCells = []; redraw = false; }
   if (cols < MIN_COLS) {
     if (Object.keys(shown).length) freeAll();
+    if (lastText) { out += "\x1b[2J"; lastText = ""; lastCells = []; }
     if (out) process.stdout.write(out);
     return;
   }
   const all = everyone();
-  const hi = Math.max(1, cols - SPRITE.cols);
-  const nLanes = all.length ? Math.max(...all.map((m) => m.lane + 1)) : 0;
-  const hovered = hover && all.find((m) => {
-    const w = mons[m.address];
-    const top = TOP + m.lane * LANE + 1;
-    return w && hover.row >= top && hover.row < top + SPRITE.rows && hover.col >= w.x && hover.col < w.x + SPRITE.cols;
-  });
-  const hoverLane = hover ? laneAt(hover.row, nLanes, TOP, LANE) : -1;
+  const f = field();
 
-  // Text: each lane's top row holds the tooltip and the "!" marks; sprites sit on the rows below.
-  const marks = {};
-  for (const m of all) if (m.mood === "blocked" && mons[m.address]) (marks[m.lane] ??= []).push(mons[m.address].x);
-  for (let i = 0; i < nLanes; i++) {
-    const row = TOP + i * LANE;
-    const evolving = all.find((m) => m.lane === i && mons[m.address]?.evolveUntil > now);
-    const tip = hovered?.lane === i ? tooltip(hovered, mons[hovered.address])
-      : hoverLane === i ? tooltip(all.find((m) => m.lane === i && m.lead), null)
-      : evolving ? tooltip(evolving, mons[evolving.address]) : "";
-    out += `\x1b[${row};1H\x1b[2K${tip ? ` ${tip}` : ""}`;
-    if (!tip) for (const x of marks[i] ?? []) out += `\x1b[${row};${x + 2}H${C.peach}${C.bold}!${C.off}`;
-  }
-  for (let r = TOP + nLanes * LANE; r <= rows; r++) out += `\x1b[${r};1H\x1b[2K`;
-
+  // Move everyone first, so text and sprites agree on where they are.
   const live = new Set();
   for (const m of all) {
     live.add(m.address);
     const p = picks[m.address];
     if (!p) continue;
     let w = mons[m.address];
-    if (!w) w = mons[m.address] = { ...newWalker(clamp(Math.round(Math.random() * hi), 1, hi), now), frame: 0, frameAt: 0, lastActive: now, dex: p.dex };
+    if (!w) {
+      const c = camp(m.herd, herds.length || 1);
+      const x = Math.round(clamp(c.cx + rand(-c.rx, c.rx), f.x0, f.x1)), y = Math.round(clamp(c.cy + rand(-c.ry, c.ry), f.y0, f.y1));
+      w = mons[m.address] = { x, y, fx: x, fy: y, tx: x, ty: y, moving: false, pauseUntil: now + rand(200, 2500), dir: Math.random() < 0.5 ? "l" : "r", frame: 0, frameAt: 0, lastActive: now, dex: p.dex };
+    }
     if (w.dex !== p.dex) { w.prev = w.dex; w.dex = p.dex; w.evolveUntil = now + EVOLVE_MS; }
     if (m.mood === "working") w.lastActive = now;
-    const mood = m.mood === "idle" && now - w.lastActive > SLEEP_AFTER ? "sleep" : m.mood;
+    w.mood = m.mood === "idle" && now - w.lastActive > SLEEP_AFTER ? "sleep" : m.mood;
+    move(m, w, w.evolveUntil > now ? "evolving" : w.mood, now);
+  }
+  for (const addr of Object.keys(mons)) if (!live.has(addr)) delete mons[addr];
+
+  // Which Pokémon the mouse is over: the frontmost (lowest) one.
+  const hovered = hover && all.find((m) => m.address === spriteAt(hover.row, hover.col));
+
+  // Text layer: meadow, then marks over heads, then the tooltip. Written only when it changes.
+  const items = [...scenery()];
+  for (const m of all) {
+    const w = mons[m.address];
+    if (!w) continue;
+    const hop = w.mood === "blocked" && Math.floor(now / 600) % 2 ? -1 : 0;
+    w.hop = hop;
+    if (w.evolveUntil > now) {
+      const s = Math.floor(now / 200) % 2 ? "✦" : "✧";
+      items.push({ y: w.y - 1, x: w.x + 1, s: `${C.yellow}${s}` }, { y: w.y + 1, x: w.x - 1, s: `${C.sky}${s}` }, { y: w.y + 2, x: w.x + SPRITE.cols, s: `${C.pink}${s}` });
+    } else if (w.mood === "blocked") items.push({ y: w.y - 1 + hop, x: w.x + 2, s: `${C.peach}${C.bold}!` });
+    else if (w.mood === "sleep" && Math.floor(now / 900) % 3) items.push({ y: w.y - 1, x: w.x + SPRITE.cols - 1 + (Math.floor(now / 900) % 3), s: `${C.dim}ᶻ` });
+  }
+  const tipFor = hovered ?? all.find((m) => mons[m.address]?.evolveUntil > now);
+  if (tipFor) {
+    const w = mons[tipFor.address];
+    const tip = ` ${tooltip(tipFor, w)} `;
+    const len = vis(tip);
+    const y = w.y - 2 >= 1 ? w.y - 2 : w.y + SPRITE.rows;
+    const x = clamp(w.x + 3 - Math.floor(len / 2), 1, Math.max(1, cols - len));
+    items.push({ y, x, s: `\x1b[48;2;30;30;46m${tip}\x1b[49m`, tip: true });
+  }
+  let text = "";
+  const cells = [];
+  for (const it of items) {
+    if (it.y < 1 || it.y > rows || it.x < 1 || (!it.tip && it.x >= cols)) continue;
+    text += `\x1b[${it.y};${it.x}H${it.s}${C.off}`;
+    cells.push([it.y, it.x, vis(it.s)]);
+  }
+  if (text !== lastText) {
+    // Blank only what was drawn last frame, then draw this frame's text.
+    for (const [y, x, n] of lastCells) out += `\x1b[${y};${x}H${" ".repeat(n)}`;
+    out += text;
+    lastText = text;
+    lastCells = cells;
+  }
+
+  // Sprites: placed only when their frame or cell changes; lower ones in front.
+  for (const m of all) {
+    const w = mons[m.address];
+    if (!w) continue;
     const evolving = w.evolveUntil > now;
-    step(w, evolving ? "blocked" : mood, 1, hi, now); // it stands still while it evolves
-    const row = TOP + m.lane * LANE + 1;
-    if (!kitty) { out += `\x1b[${row + 1};${w.x}H${mood === "blocked" ? C.peach : mood === "working" ? C.green : C.dim}${w.dir === "r" ? "o>" : "<o"}${C.off}`; continue; }
-    // While evolving, it flickers between the old form and the new one.
+    const y = w.y + (w.hop ?? 0);
+    if (!kitty) {
+      const col = w.mood === "blocked" ? C.peach : w.mood === "working" ? C.green : C.dim;
+      out += `\x1b[${y + 1};${w.x + 2}H${col}${w.dir === "r" ? "o>" : "<o"}${C.off}`;
+      continue;
+    }
+    // While evolving it flickers between the old form and the new one.
     const dex = evolving && w.prev && Math.floor(now / 250) % 2 ? w.prev : w.dex;
     const a = animsOf(dex);
-    const anim = a[animKey(evolving ? "blocked" : mood, w.dir)] ?? a.idleR ?? a.walkR;
+    const anim = a[animKey(evolving ? "blocked" : w.mood, w.dir)] ?? a.idleR ?? a.walkR;
     if (!anim) continue;
-    // Step the animation by the GIF's own frame times, not every tick.
     if (now >= w.frameAt) { w.frame = (w.frame + 1) % anim.frames.length; w.frameAt = now + (anim.delays[w.frame] ?? 125); }
     const [img, send] = images.id(anim.frames[w.frame % anim.frames.length]);
     const was = shown[m.address];
-    if (was && was.img === img && was.x === w.x && was.row === row) continue; // nothing changed
+    if (was && was.img === img && was.x === w.x && was.y === y) continue;
     out += send;
     if (was) out += kittyUnplace(was.img, was.pid);
     const pid = was?.pid ?? nextPid++;
-    out += kittyPlace(img, pid, row, w.x, SPRITE);
-    shown[m.address] = { img, pid, x: w.x, row };
+    out += kittyPlace(img, pid, y, w.x, SPRITE, 10 + y * 4 + (m.lead ? 1 : 0));
+    shown[m.address] = { img, pid, x: w.x, y };
   }
   for (const [addr, s] of Object.entries(shown)) if (!live.has(addr)) { out += kittyUnplace(s.img, s.pid); delete shown[addr]; }
-  for (const addr of Object.keys(mons)) if (!live.has(addr)) delete mons[addr];
-  process.stdout.write(out);
+  if (out) process.stdout.write(out);
 }
 
 async function main() {
@@ -177,7 +290,7 @@ async function main() {
   process.on("SIGINT", () => quit(130));
   if (process.stdin.isTTY) process.stdin.setRawMode(true);
   process.stdin.resume();
-  let last = { lane: -1, t: 0 };
+  let last = { addr: null, t: 0 };
   process.stdin.on("data", (d) => {
     const k = d.toString();
     if (k === "q") quit(0);
@@ -185,21 +298,25 @@ async function main() {
     for (const m of k.matchAll(/\x1b\[<(\d+);(\d+);(\d+)([Mm])/g)) {
       const [btn, col, row, press] = [+m[1], +m[2], +m[3], m[4] === "M"];
       hover = { row, col };
-      if (btn !== 0 || !press) continue; // motion (35) or a release only moves the hover
-      const i = laneAt(row, lanes.length, TOP, LANE);
-      if (i < 0) continue;
+      if (btn !== 0 || !press) continue; // motion (35) and releases only move the hover
+      const addr = spriteAt(row, col);
+      const hit = addr && everyone().find((x) => x.address === addr);
+      if (!hit) continue;
       const now = Date.now();
-      if (last.lane === i && now - last.t < 450) {
-        execFile(NODE, [BOARD, "--bring", lanes[i].block]);
-        last = { lane: -1, t: 0 };
-      } else last = { lane: i, t: now };
+      if (last.addr === hit.address && now - last.t < 450) {
+        execFile(NODE, [BOARD, "--bring", hit.leadBlock]);
+        last = { addr: null, t: 0 };
+      } else last = { addr: hit.address, t: now };
     }
   });
   process.stdout.on("resize", () => {
-    const was = cols;
+    const wasC = cols, wasR = rows;
     cols = process.stdout.columns || 40;
     rows = process.stdout.rows || 20;
-    for (const w of Object.values(mons)) for (const k of ["x", "from", "target"]) w[k] = rescale(w[k], was, cols);
+    for (const w of Object.values(mons)) {
+      for (const k of ["x", "fx", "tx"]) w[k] = rescale(w[k], wasC, cols);
+      for (const k of ["y", "fy", "ty"]) w[k] = rescale(w[k], wasR, rows);
+    }
     redraw = true;
   });
   await poll();

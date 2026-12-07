@@ -1,5 +1,5 @@
 // mon.js: what the Pokémon strip and the workstation yard share: which Pokémon each agent
-// gets, its animation frames, sending frames to the terminal once, and the walk.
+// gets, its animation frames, sending frames to the terminal once.
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -9,7 +9,6 @@ import { appHome } from "./host.js";
 import { extractFrames, getFrameDelays, kittyTransmit } from "../kitty.js";
 
 const DATA = join(appHome(), "data/pokemon-agents/sprites");
-const SPEED = { working: 5, idle: 2 }; // columns per second
 
 export function hash(s) {
   let h = 2166136261;
@@ -17,7 +16,6 @@ export function hash(s) {
   return h >>> 0;
 }
 export const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-const rand = (lo, hi) => lo + Math.random() * (hi - lo);
 
 // One Pokémon line per agent, never two the same on screen. An agent the box remembers (by its
 // session name) keeps its line; others get a line with XP in the box, else a first form.
@@ -93,30 +91,4 @@ export function imageCache(first = 1000) {
     },
     reset() { ids.clear(); },
   };
-}
-
-// The walk: a Pokémon `m` ({ x, from, target, dir, moving, start, dur, pauseUntil }) wanders
-// between columns lo and hi while working (fast) or idle (slow), and stands still otherwise.
-export function newWalker(x, now = Date.now()) {
-  return { x, from: x, target: x, dir: Math.random() < 0.5 ? "l" : "r", moving: false, start: 0, dur: 0, pauseUntil: now + rand(300, 2500) };
-}
-export function step(m, mood, lo, hi, now = Date.now()) {
-  const walks = mood === "working" || mood === "idle";
-  if (m.moving) {
-    const f = clamp((now - m.start) / m.dur, 0, 1);
-    m.x = Math.round(m.from + (m.target - m.from) * f);
-    if (f >= 1 || !walks) {
-      m.moving = false;
-      m.target = m.x;
-      m.pauseUntil = now + (mood === "working" ? rand(300, 1800) : rand(4000, 12000));
-    }
-  } else if (walks && now >= m.pauseUntil && hi > lo) {
-    let target = clamp(Math.round(rand(lo, hi)), lo, hi);
-    if (Math.abs(target - m.x) >= 3) {
-      Object.assign(m, { from: m.x, target, dir: target > m.x ? "r" : "l", start: now, moving: true,
-        dur: (Math.abs(target - m.x) / (SPEED[mood] ?? SPEED.idle)) * 1000 });
-    } else m.pauseUntil = now + rand(1000, 3000);
-  }
-  if (!m.moving) m.x = m.target = clamp(m.x, lo, hi);
-  return m;
 }

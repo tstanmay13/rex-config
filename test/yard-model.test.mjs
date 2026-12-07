@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { yardLanes, laneAt, lanesThatFit, rescale, laneLabel } from "../tui/yard-model.js";
+import { yardHerds, camp, hitAt, rescale } from "../tui/yard-model.js";
 
 // Field names match boardRows() and listAgents() (address, space, status).
 const rows = [
@@ -15,38 +15,45 @@ const agents = [
   { address: "b:other", space: "s:elsewhere", status: "working" },
 ];
 
-test("yardLanes gives each orchestrator a lane, sorted by name, with its workers", () => {
-  const lanes = yardLanes(rows, agents);
-  assert.deepEqual(lanes.map((l) => l.short), ["alpha", "zeta"]);
-  assert.equal(lanes[0].need, true);
-  assert.equal(lanes[0].mood, "blocked");
-  assert.deepEqual(lanes[0].workers.map((w) => [w.address, w.mood]), [["b:w1", "working"], ["b:w2", "idle"]]);
+test("yardHerds gives each orchestrator a herd, sorted by name, with its workers", () => {
+  const herds = yardHerds(rows, agents);
+  assert.deepEqual(herds.map((l) => l.short), ["alpha", "zeta"]);
+  assert.equal(herds[0].need, true);
+  assert.equal(herds[0].mood, "blocked");
+  assert.deepEqual(herds[0].workers.map((w) => [w.address, w.mood]), [["b:w1", "working"], ["b:w2", "idle"]]);
   // The lead in its own session is not counted as its own worker.
-  assert.deepEqual(lanes[1].workers, []);
-  assert.equal(lanes[1].mood, "working");
+  assert.deepEqual(herds[1].workers, []);
+  assert.equal(herds[1].mood, "working");
 });
 
-test("laneAt maps a clicked row to its lane; lanes stack from the top row", () => {
-  // Two lanes of 5 rows from row 3: rows 3-7 and 8-12.
-  assert.equal(laneAt(3, 2, 3, 5), 0);
-  assert.equal(laneAt(7, 2, 3, 5), 0);
-  assert.equal(laneAt(8, 2, 3, 5), 1);
-  assert.equal(laneAt(13, 2, 3, 5), -1);
-  assert.equal(laneAt(2, 2, 3, 5), -1);
-  assert.equal(lanesThatFit(22, 3, 5), 4);
+test("camp spreads herds over the field without overlapping and keeps them inside", () => {
+  const f = { x0: 1, x1: 100, y0: 2, y1: 21 }; // a wide pane: 100 x 20
+  const camps = [0, 1, 2, 3, 4].map((i) => camp(i, 5, f));
+  for (const c of camps) {
+    assert.ok(c.cx - c.rx >= f.x0 - 1 && c.cx + c.rx <= f.x1 + 1, `x inside: ${JSON.stringify(c)}`);
+    assert.ok(c.cy >= f.y0 && c.cy <= f.y1, `y inside: ${JSON.stringify(c)}`);
+  }
+  // Distinct centres, and a wide pane puts more than one herd per row.
+  assert.equal(new Set(camps.map((c) => `${c.cx},${c.cy}`)).size, 5);
+  assert.ok(new Set(camps.map((c) => c.cy)).size < 5);
+  // One herd gets the whole field.
+  const one = camp(0, 1, f);
+  assert.equal(one.cx, 51);
+  assert.equal(one.cy, 12);
+});
+
+test("hitAt picks the sprite under a cell, the lower one where they overlap", () => {
+  const size = { cols: 6, rows: 3 };
+  const sprites = [{ key: "back", x: 10, y: 5 }, { key: "front", x: 12, y: 6 }];
+  assert.equal(hitAt(sprites, 5, 10, size), "back");
+  assert.equal(hitAt(sprites, 7, 13, size), "front");
+  assert.equal(hitAt(sprites, 7, 16, size), "front");
+  assert.equal(hitAt(sprites, 4, 10, size), null);
+  assert.equal(hitAt(sprites, 9, 13, size), null);
 });
 
 test("rescale keeps the same fraction of the width", () => {
   assert.equal(rescale(40, 80, 120), 60);
   assert.equal(rescale(40, 80, 80), 40);
   assert.equal(rescale(40, 0, 80), 40);
-});
-
-test("laneLabel fits the name and status into the lane", () => {
-  const [a, z] = yardLanes(rows, agents);
-  const l = laneLabel(a, 30);
-  assert.equal(l.name + l.tail, "alpha ! needs you");
-  const tiny = laneLabel(z, 6);
-  assert.ok([...(tiny.name + tiny.tail)].length <= 6);
-  assert.equal(laneLabel({ ...z, workers: [{ mood: "working" }, { mood: "working" }] }, 40).tail, " · 2 working");
 });

@@ -121,9 +121,10 @@ export function kittyTransmit(pngPath, id) {
 // Show image `id` as placement `pid` with its top-left at row, col. C=1 keeps the cursor
 // where it is, so a placement near the bottom can't scroll the pane. `size` ({ cols, rows })
 // scales it to that many cells; without it the image shows at its own pixel size.
-export function kittyPlace(id, pid, row, col, size = null) {
+// `z` stacks placements: a higher z draws on top (the yard uses the row, for depth).
+export function kittyPlace(id, pid, row, col, size = null, z = 0) {
   const fit = size ? `,c=${size.cols},r=${size.rows}` : "";
-  return `\x1b[${row};${col}H\x1b_Ga=p,i=${id},p=${pid}${fit},C=1,q=2\x1b\\`;
+  return `\x1b[${row};${col}H\x1b_Ga=p,i=${id},p=${pid}${fit},z=${z},C=1,q=2\x1b\\`;
 }
 
 // Remove placement `pid` of image `id`, keeping the image for later frames.

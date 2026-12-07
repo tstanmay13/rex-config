@@ -1,14 +1,14 @@
-// yard-model.js: the workstation's Pokémon yard, as pure functions. Each orchestrator gets a
-// fixed lane; its lead and its workers walk inside that lane. No I/O here, so it can be tested.
+// yard-model.js: the workstation's Pokémon yard, as pure functions. Each orchestrator and its
+// workers form a herd with a camp somewhere in the field. No I/O here, so it can be tested.
 
 import { needsYou } from "./workstation-model.js";
 
 const MOOD = { perm: "blocked", ask: "blocked", working: "working", turn: "idle", idle: "idle", gone: "sleep" };
 
 // rows: boardRows() for the leads. agents: listAgents(). Workers are the Claude agents in the
-// lead's run session other than the lead itself. Lanes are sorted by name so they never jump
-// around when a lead's state changes.
-export function yardLanes(rows = [], agents = []) {
+// lead's run session other than the lead itself. Herds are sorted by name, so a herd keeps its
+// camp when a lead's state changes.
+export function yardHerds(rows = [], agents = []) {
   return [...rows]
     .sort((a, b) => a.short.localeCompare(b.short))
     .map((r) => {
@@ -24,28 +24,32 @@ export function yardLanes(rows = [], agents = []) {
     });
 }
 
-// Lanes are stacked top to bottom, `height` rows each, starting at row `top` (rows count from
-// 1). Which lane a clicked row falls in, or -1 outside every lane.
-export function laneAt(row, n, top, height) {
-  const i = Math.floor((row - top) / height);
-  return row >= top && i < n ? i : -1;
+// Herd i of n's camp: the field ({ x0, x1, y0, y1 }, inclusive) split into a grid shaped like
+// the pane (cells are counted twice as wide as tall, as terminal cells are), one cell per herd.
+// Returns the centre and how far a lead may roam from it.
+export function camp(i, n, f) {
+  const w = f.x1 - f.x0 + 1, h = f.y1 - f.y0 + 1;
+  const across = Math.max(1, Math.min(n, Math.round(Math.sqrt((n * w) / 2 / Math.max(1, h)))));
+  const down = Math.ceil(n / across);
+  const cw = w / across, ch = h / down;
+  return {
+    cx: f.x0 + ((i % across) + 0.5) * cw, cy: f.y0 + (Math.floor(i / across) + 0.5) * ch,
+    rx: Math.max(3, cw / 2 - 2), ry: Math.max(1, ch / 2 - 1),
+  };
 }
 
-// How many lanes of `height` rows fit between row `top` and the last row.
-export const lanesThatFit = (rows, top, height) => Math.max(0, Math.floor((rows - top + 1) / height));
+// Which sprite is at a cell: sprites are { key, x, y } (top-left cell) of size { cols, rows }.
+// Where they overlap, the lowest one is drawn in front, so it wins.
+export function hitAt(sprites, row, col, size) {
+  let best = null;
+  for (const s of sprites) {
+    if (row >= s.y && row < s.y + size.rows && col >= s.x && col < s.x + size.cols && (!best || s.y > best.y)) best = s;
+  }
+  return best?.key ?? null;
+}
 
 // Keep a position at the same fraction of the width when the pane is resized.
 export function rescale(x, from, to) {
   if (!from || from === to) return x;
   return Math.round((x / from) * to);
-}
-
-// The label under a lane: its name, then what it's doing, fitted to `width` columns.
-export function laneLabel(lane, width) {
-  const working = lane.workers.filter((w) => w.mood === "working").length;
-  const tail = lane.need ? " ! needs you" : working ? ` · ${working} working` : lane.mood === "working" ? " · working" : "";
-  const fit = (s, n) => ([...s].length > n ? [...s].slice(0, Math.max(0, n - 1)).join("") + "…" : s);
-  if (width <= 0) return { name: "", tail: "" };
-  const t = fit(tail, Math.max(0, width - 4));
-  return { name: fit(lane.short, Math.max(1, width - [...t].length)), tail: t };
 }
