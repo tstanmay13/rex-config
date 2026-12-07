@@ -24,6 +24,7 @@ import { stateHome, exec } from "./lib/host.js";
 import { listAgents } from "./agents.js";
 import { listRuns, ROOTS } from "./runs.js";
 import { forYouByRun, reviewByRun } from "./board-model.js";
+import { tables } from "./lib/state.js";
 import { findLeads, boardRows, planSlots, holdLeads, prLists, MAX_SLOTS, needsYou, promptText, lastReply, ago } from "./workstation-model.js";
 import * as R from "./rex-moves.js";
 
@@ -160,7 +161,10 @@ const ICON = {
 };
 // A row's review lines: "#20609 … — Platform, required [U1]" shown as "U1: #20609 …".
 const reviewText = (x) => `${x.unit ? `${x.unit}: ` : ""}${x.ask}`;
-const vis = (s) => [...s.replace(/\x1b\[[0-9;]*m/g, "")].length;
+// Visible width: colour codes and OSC 8 link wrappers take no columns.
+const vis = (s) => [...s.replace(/\x1b\[[0-9;]*m|\x1b\]8;;[^\x1b]*\x1b\\/g, "")].length;
+// A clickable link (OSC 8), for terminals that support it; plain text elsewhere.
+const link = (url, text) => (url ? `\x1b]8;;${url}\x1b\\${text}\x1b]8;;\x1b\\` : text);
 const fit = (s, n) => ([...s].length > n ? [...s].slice(0, Math.max(0, n - 1)).join("") + "…" : s);
 function wrap(text, n) {
   const out = [];
@@ -214,7 +218,7 @@ function rowLines(r, ui, cols) {
 
 // One PR line: "#21539  CLI Docker image          cli-signing-brew".
 function prLine(x, cols) {
-  const num = `${x.kind === "ready" ? C.yellow : C.blue}#${x.pr}${C.off}`;
+  const num = `${x.kind === "ready" ? C.yellow : C.blue}${link(x.url, `#${x.pr}`)}${C.off}`;
   const tag = x.notRequested ? `${C.peach}not requested ` : "";
   // A narrow board keeps the PR's title and drops the lead's name.
   const right = `${tag}${C.dim}${cols >= 70 ? x.short : ""}`;
@@ -224,9 +228,22 @@ function prLine(x, cols) {
   return `${left}${" ".repeat(Math.max(1, cols - vis(left) - vis(right) - 1))}${right}${C.off}`;
 }
 
+// A PR's GitHub page: its run's repository comes from the lead's or a worktree's origin remote.
+const prUrl = (ui, run, pr) => (ui.repos[run] && pr ? `https://github.com/${ui.repos[run]}/pull/${pr}` : null);
+async function repoOf(dirs) {
+  for (const d of dirs) {
+    if (!d) continue;
+    const r = await exec("git", ["-C", d, "remote", "get-url", "origin"]);
+    const m = r.code === 0 && /github\.com[:/]([^/\s]+\/[^/\s]+?)(?:\.git)?\s*$/.exec(r.stdout);
+    if (m) return m[1];
+  }
+  return null;
+}
+
 // What the board lists, in order, each selectable: the leads, then the PRs.
 function boardItems(ui) {
   const prs = prLists(ui.rows);
+  for (const x of [...prs.ready, ...prs.review]) x.url ??= prUrl(ui, x.run, x.pr);
   return [
     ...ui.rows.map((r) => ({ key: `lead:${r.run}`, lead: r })),
     ...prs.ready.map((x) => ({ key: `pr:${x.pr}`, pr: x, head: "PRS READY FOR YOU", col: C.yellow })),
@@ -285,7 +302,7 @@ async function main() {
   if (!me) { console.error("workstation.js runs inside the workstation's board pane (REX_BLOCK is unset)."); process.exit(1); }
   mkdirSync(stateHome(), { recursive: true });
   writeFileSync(PIDFILE(), String(process.pid));
-  const ui = { rows: [], sel: 0, open: new Set(), ctx: {}, inSlots: new Set(), note: "", collapsed: !!load().collapsed };
+  const ui = { rows: [], sel: 0, open: new Set(), ctx: {}, inSlots: new Set(), note: "", collapsed: !!load().collapsed, repos: {} };
   let turn = 0; // Cmd-Shift-J rotates through the leads already in the column
   let busy = false, again = false;
 
@@ -415,6 +432,12 @@ async function main() {
       const items = boardItems(ui);
       const i = items.findIndex((x) => x.key === prev);
       ui.sel = i >= 0 ? i : Math.min(ui.sel, Math.max(0, items.length - 1));
+      for (const r of rows) {
+        if (r.run in ui.repos) continue;
+        const text = runs.find((x) => x.run === r.run)?.text ?? "";
+        const trees = tables(text).units.map((u) => u.worktree).filter((w) => w?.startsWith("/"));
+        ui.repos[r.run] = await repoOf([r.agent?.cwd, ...trees]);
+      }
       await context(rows);
     } catch (e) {
       ui.note = String(e.message ?? e);
@@ -437,7 +460,7 @@ async function main() {
     const row = it?.lead;
     ui.note = "";
     if (k === "\x03" || k === "q") { restore(); rmSync(PIDFILE(), { force: true }); process.exit(0); }
-    const openPr = (x) => execFile("open", [x.url ?? `https://github.com/search?q=${x.pr}&type=pullrequests`]);
+    const openPr = (x) => execFile("open", [x.url ?? prUrl(ui, it?.lead?.run ?? it?.pr?.run, x.pr) ?? `https://github.com/search?q=${x.pr}&type=pullrequests`]);
     if (k === "j" || k === "\x1b[B") ui.sel = Math.min(ui.sel + 1, items.length - 1);
     else if (k === "k" || k === "\x1b[A") ui.sel = Math.max(ui.sel - 1, 0);
     else if (k === "r") pass();
