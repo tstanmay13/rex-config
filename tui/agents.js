@@ -20,14 +20,12 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { exec, stateHome } from "./lib/host.js";
 
-// Panes parked on the desk keep their home session's name, so run matching still finds them.
+// A lead sitting in the workstation's reply slot keeps its home session's name, so run
+// matching still finds it.
 function parked() {
   try {
-    const d = JSON.parse(readFileSync(join(stateHome(), "desk.json"), "utf8"));
-    const out = {};
-    for (const [b, e] of Object.entries(d.desk ?? {})) if (e.origin) out[b] = e.origin;
-    if (d.pinned?.origin) out[d.pinned.block] = d.pinned.origin;
-    return out;
+    const d = JSON.parse(readFileSync(join(stateHome(), "workstation.json"), "utf8"));
+    return d.slot?.origin ? { [d.slot.block]: d.slot.origin } : {};
   } catch { return {}; }
 }
 

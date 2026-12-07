@@ -19,4 +19,4 @@ require("keys")     -- the Herdr app key map
 require("worktree") -- Cmd-N / Cmd-Shift-T task worktrees, Cmd-Alt-K prune
 require("layout")   -- the "tanmay" layout: Pokémon strip and job board splits
 require("look")     -- "Apply Herdr Look": theme, font, cursor, notifications
-require("desk")     -- the desk: pinned orchestrator + everything that needs you (Cmd-Shift-H)
+require("workstation") -- the workstation: reply slot + orchestrator board (Cmd-Shift-H)

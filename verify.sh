@@ -18,7 +18,7 @@ check "notifier one pass" env REX_CONFIG_DATA="$(mktemp -d)" node "$REPO/tui/not
 echo "installed"
 check "~/.config/rex links here" bash -c "[ \"\$(readlink -f \"\${XDG_CONFIG_HOME:-\$HOME/.config}/rex\")\" = \"\$(readlink -f '$REPO/rex')\" ]"
 check "server keymap has our actions" bash -c "rex keymap 2>/dev/null | grep -q task_worktree"
-check "desk keys are bound" bash -c "k=\$(rex keymap 2>/dev/null); for a in desk_open desk_pin close_or_home; do echo \"\$k\" | grep -q \$a || exit 1; done"
+check "workstation keys are bound" bash -c "k=\$(rex keymap 2>/dev/null); for a in workstation_toggle close_or_home; do echo \"\$k\" | grep -q \$a || exit 1; done"
 check "agent skill installed" bash -c "rex skill status | grep -A2 'Claude Code' | grep -q 'skill  current'"
 check "notifier running" bash -c "launchctl print gui/\$(id -u)/com.rexconfig.notifier | grep -q 'state = running'"
 

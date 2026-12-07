@@ -13,3 +13,11 @@
 ## Review
 - 22 node tests pass; verify.sh all ok; install.sh run on this machine.
 - Unverified by me: pixels (kitty sprites), palette prompt UX, notification banners, agent_next across sessions in the app.
+
+# Workstation (approved 2026-12-07)
+A reply slot rotates through orchestrator leads that need the user, with an orchestrators-only board on the right; each board row expands to show context. daily stays in its own session (Cmd-Shift-H switches between the two). Workers never move.
+- [ ] 1. orchestrate 0.1.6: lead records its run session id in state.md; every rex call passes -s <id>; slug read from state, not the live session label. Release through claude-skills, then message the running leads.
+- [ ] 2. Workstation: the slot (one lead at a time, permission prompts first, oldest first, 15s grace, focus rule) and the board (leads only; ask, wait time, state.md status; Enter/Space expands context: the lead's last message, the full question, for-you items).
+- [ ] 3. Leads launch their own workers, including second-repo worktrees; merge detection through gh instead of "merged".
+- [ ] 4. macOS notification when a lead starts waiting.
+- [ ] 5. Pokémon strip: no autowrap on the last row, clear label rows, rescale positions on resize.

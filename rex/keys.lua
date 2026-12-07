@@ -3,7 +3,7 @@
 
 -- Tabs
 rex.bind("cmd+t", "client.tab.new")
--- cmd+w is bound in desk.lua: it closes as usual, but on the desk sends a parked pane home
+-- cmd+w is bound in workstation.lua: it closes as usual, but in the workstation sends the slot lead home
 rex.bind("ctrl+tab", "client.tab.next")
 rex.bind("ctrl+shift+tab", "client.tab.previous")
 rex.bind("cmd+shift+]", "client.tab.next")

@@ -1,4 +1,4 @@
-// desk-rex.js: the Rex calls behind the desk. A block can only be split next to a block of
+// rex-moves.js: moving a live pane between sessions. A block can only be split next to a block of
 // the same session, so a pane travels between sessions inside a window of its own
 // (session.transfer_window). Programs and scrollback keep running throughout.
 
@@ -49,7 +49,7 @@ export async function locate(block) {
 async function soloWindow(block, session, label) {
   const w = await api("session.new_window", {
     window_label: label, focus: false,
-    layout: { block: { flavor: SHELL, label: "desk-temp", options: { command: ["sleep", "30"] } } },
+    layout: { block: { flavor: SHELL, label: "move-temp", options: { command: ["sleep", "30"] } } },
   }, session);
   const temp = w.block_ids[0];
   await api("session.move_block", { block_id: block, anchor_block_id: temp }, session);
@@ -57,28 +57,28 @@ async function soloWindow(block, session, label) {
   return w.window_id;
 }
 
-// Move `block` onto the desk next to `anchor`. Returns its origin, to send it home later.
-export async function pullIn(block, { deskSession, anchor, direction = "vertical", side = "after", ratio = 0.5 }) {
+// Move `block` into the host session next to `anchor`. Returns its origin, to send it home later.
+export async function pullIn(block, { hostSession, anchor, direction = "vertical", side = "after", ratio = 0.5 }) {
   const at = await locate(block);
   if (!at) throw new Error(`block ${block} not found`);
   const origin = { session_id: at.session_id, session: at.label, window_label: at.window.label, before: at.next };
-  if (at.session_id !== deskSession) {
+  if (at.session_id !== hostSession) {
     const win = at.blocks.length === 1 ? at.window.window_id : await soloWindow(block, at.session_id, at.window.label);
-    await api("session.transfer_window", { window_id: win, to_session_id: deskSession, focus: false }, at.session_id);
+    await api("session.transfer_window", { window_id: win, to_session_id: hostSession, focus: false }, at.session_id);
   }
   const r = direction === "vertical" || direction === "horizontal" ? direction : "vertical";
-  await api("session.move_block", { block_id: block, anchor_block_id: anchor, direction: r, side, ratio }, deskSession);
+  await api("session.move_block", { block_id: block, anchor_block_id: anchor, direction: r, side, ratio }, hostSession);
   return origin;
 }
 
 // Send `block` back to its own window in its home session, where it was in the window order.
-export async function sendHome(block, origin, deskSession) {
-  const win = await soloWindow(block, deskSession, origin.window_label || "agent");
+export async function sendHome(block, origin, hostSession) {
+  const win = await soloWindow(block, hostSession, origin.window_label || "agent");
   const all = await sessions();
   const home = all.find((s) => s.session_id === origin.session_id);
-  if (!home) return { window: win, stayed: true }; // its session is gone: it stays as a desk window
+  if (!home) return { window: win, stayed: true }; // its session is gone: it stays as a window in the host session
   const v = await view(home.session_id);
   const before = (v.windows ?? []).some((w) => w.window_id === origin.before) ? origin.before : undefined;
-  await api("session.transfer_window", { window_id: win, to_session_id: home.session_id, ...(before ? { before_window_id: before } : {}) }, deskSession);
+  await api("session.transfer_window", { window_id: win, to_session_id: home.session_id, ...(before ? { before_window_id: before } : {}) }, hostSession);
   return { window: win, stayed: false };
 }
