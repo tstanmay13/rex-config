@@ -22,7 +22,7 @@ git clone https://github.com/tstanmay13/rex-config ~/rex-config
 4. Starts a launchd agent for the notifier.
 5. Imports Pokémon sprites and XP from Herdr, if Herdr data is present.
 
-Then, in Rex, open the palette with **Cmd-Shift-P** and run **Apply Herdr Look**. It sets the Catppuccin Mocha theme, size 14, a block cursor with the blaze shader, Option as Alt, copy on select, padding, and quiet notifications for agents that are blocked or done.
+Then, in Rex, open the palette with **Cmd-Shift-P** and run **Apply Ghostty Look**. It imports Ghostty's Catppuccin Mocha theme file (Rex has none built in) and sets size 14, a block cursor with the blaze shader, Option as Alt, and sounds off. Rex 1.0.1 has no settings for Ghostty's copy-on-select, padding, unfocused-split dimming or mouse hiding. If the import does nothing, use Settings > Themes > Import and pick `/Applications/Ghostty.app/Contents/Resources/ghostty/themes/Catppuccin Mocha`.
 
 To check everything, run `./verify.sh`.
 
@@ -86,7 +86,7 @@ The full map is in `rex/keys.lua`. Run `rex keymap` to see what each key does af
 
 ## How "tell me when it's ready" works
 
-- **Agent state.** Claude Code reports `working`, `blocked` (with the question it is asking) and `done` to Rex through OSC 7501, with no hook needed. Rex shows the state on tabs, in the session picker and in the Activity sidebar. With Apply Herdr Look, it also sends a macOS notification when an agent is blocked or done.
+- **Agent state.** Claude Code reports `working`, `blocked` (with the question it is asking) and `done` to Rex through OSC 7501, with no hook needed. Rex shows the state on tabs, in the session picker and in the Activity sidebar. Rex's notification settings decide whether it also sends a macOS notification.
 - **Orchestrators.** This replaces Herdr's Orchestrators section and its ⚑ pills. Each run's orchestrator pane carries a second Rex status record, for example `⚑ 2 for you · ✓ 1 to approve`. That puts the pane in Rex's Activity sidebar with the message, badges its tab, counts it on the Dock badge, and notifies you when the count changes. The record clears when nothing is waiting.
   - **How the pane is found:** the first agent tab in the session holding the run's workers, or else the first agent in a session named after the run, such as `dev-rehearsal-orch` for run `2026-11-06-dev-rehearsal`.
   - **How the record gets there:** the notifier writes the OSC 7501 sequence to that pane's tty.
