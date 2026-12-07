@@ -5,3 +5,7 @@
 - Inside a Rex pane, always pass -s SESSION to block calls. In Lua actions, session.* calls only reach ctx's session.
 - Before moving a pane out of its session, check who else addresses it by block id. Orchestrate leads use `rex send -b`, which is scoped to the lead's session, so moving a worker cut the lead off from it. Desk auto-pull is now off by default for this reason (6f19315).
 - Treat a failed read as "unknown", never as "empty". Persisting state derived from a failed read wiped the desk's pin.
+
+## 2026-12-07: Focus is not presence
+- Rex leaves keyboard focus where you last clicked, so "pane has focus" stays true long after you've moved on. A slot rule that held a lead while focused kept a finished lead in the column indefinitely.
+- Rule: never treat a sticky UI state (focus, selection) as proof the user is still there. Give it a time limit counted from the last real change (the lead finishing), and keep only direct evidence (text in the prompt) as an indefinite hold.
