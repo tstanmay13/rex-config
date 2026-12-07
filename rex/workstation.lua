@@ -83,7 +83,7 @@ local function repair(id)
   -- No placeholder and no lead in the slot: the slot is gone, put the placeholder back.
   if w and labels.board and not labels["slot-idle"] and others == 0 then
     local r, err = rex.session.new_split{ session_id = id, anchor_id = labels.board, direction = "horizontal",
-      side = "before", ratio = SLOT_RATIO, focus = false, layout = pane("slot-idle", "slot-idle.js", false) }
+      side = "before", ratio = SLOT_RATIO, focus = false, layout = pane("slot-idle", "slot-idle.js", true) }
     if not r then rex.log("warn", "workstation slot: " .. tostring(err)) end
   end
 end
@@ -110,7 +110,7 @@ rex.action{
         initial_windows = { {
           window_label = "workstation",
           layout = { split = { direction = "horizontal", ratio = SLOT_RATIO,
-            before = pane("slot-idle", "slot-idle.js", false), after = pane("board", "workstation.js", true) } },
+            before = pane("slot-idle", "slot-idle.js", true), after = pane("board", "workstation.js", true) } },
         } },
       })
       if not r then rex.log("warn", "workstation: " .. tostring(err)); return false end

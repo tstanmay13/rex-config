@@ -58,9 +58,14 @@ export function leadState(agent) {
 
 const RANK = { perm: 0, ask: 1, turn: 2, working: 3, idle: 4, gone: 5 };
 
-// Does this lead need you? A prompt or a question always does. A finished turn does when the
-// run lists something for you, because then the turn ended on what it needs from you.
-export const needsYou = (row) => row.state === "perm" || row.state === "ask" || (row.state === "turn" && row.forYou.length > 0);
+// Does this lead need you? A prompt or a question always does, and so does anything the run
+// lists for you, even while the lead works: workers' messages wake it right after it asks you.
+export const needsYou = (row) => row.state === "perm" || row.state === "ask" || (row.state !== "gone" && row.forYou.length > 0);
+
+// What a lead is waiting on you for. Sending a lead home holds it until this changes: a new
+// prompt or question, or a changed For you list. A working lead's status updates don't count.
+export const waitKey = (row) =>
+  row.state === "perm" || row.state === "ask" ? `q:${row.since}` : `f:${row.forYou.map((f) => f.key ?? f.ask).join("|")}`;
 
 // The board: one row per lead, those needing you first (permission prompts, then questions,
 // then finished turns), oldest wait first; then the rest.
@@ -85,7 +90,7 @@ export const MAX_SLOTS = 3;
 // Returns { send: [blocks], pull: [blocks], slots }.
 export function planSlots({ slots = [], rows = [], typing = {}, now = Date.now(), held = {}, max = MAX_SLOTS }) {
   const live = new Set(rows.filter((r) => r.state !== "gone").map((r) => r.block));
-  const waiting = rows.filter((r) => needsYou(r) && !(Object.hasOwn(held, r.block) && held[r.block] === r.since)).map((r) => r.block);
+  const waiting = rows.filter((r) => needsYou(r) && !(Object.hasOwn(held, r.block) && held[r.block] === waitKey(r))).map((r) => r.block);
   const keep = [], send = [];
   for (const s of slots) {
     if (!live.has(s.block) && !s.manual) send.push(s.block);
@@ -136,9 +141,9 @@ export function lastReply(capture = "", max = 40) {
   return { recap, lines: out.slice(-max) };
 }
 
-// Hold a lead you sent home at its current status; drop holds whose lead has moved on or gone.
+// Hold a lead you sent home at what it waits on; drop holds whose lead has moved on or gone.
 export function holdLeads(held = {}, rows = [], block = null) {
-  const since = Object.fromEntries(rows.map((r) => [r.block, r.since]));
+  const since = Object.fromEntries(rows.map((r) => [r.block, waitKey(r)]));
   const out = Object.fromEntries(Object.entries(held).filter(([b, t]) => since[b] === t));
   if (block && block in since) out[block] = since[block];
   return out;

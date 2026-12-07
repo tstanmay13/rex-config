@@ -3,7 +3,11 @@
 // PMDCollab sprite in a short bottom split. Kitty graphics when available,
 // half-block fallback when --ansi is passed or the kitty query fails.
 //
-// Usage: node tui/pokemon.js [--session LABEL] [--ansi]
+// --yard is the workstation's version: one fixed lane per orchestrator, with its lead and its
+// workers walking inside it, a label per lane, and a click on a lane bringing that lead into
+// the workstation's slot.
+//
+// Usage: node tui/pokemon.js [--session LABEL] [--ansi] [--yard]
 
 import { listAgents } from "./agents.js";
 import { NAMES, COUNT, nameOf, dexNo } from "./lib/names.js";
@@ -11,11 +15,15 @@ import { loadBox, levelOf } from "./lib/box.js";
 import { mapAgents, evolve, lineOf, BASES } from "./lib/workflow.js";
 import {
   queryKitty, extractFrames, getFrameDelays,
-  kittyDisplayPNG, kittyDeletePlacement, kittyDeleteAll, allocPlacementId,
-  halfBlockRender,
+  kittyTransmit, kittyPlace, kittyUnplace, kittyFreeAll,
 } from "./kitty.js";
+import { listRuns } from "./runs.js";
+import { forYouByRun } from "./board-model.js";
+import { findLeads, boardRows } from "./workstation-model.js";
+import { yardLanes, laneBounds, laneAt, rescale, laneLabel } from "./yard-model.js";
 import { loadSprite } from "./lib/sprites.js";
 import { exec, appHome } from "./lib/host.js";
+import { execFile } from "node:child_process";
 import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 
@@ -31,13 +39,23 @@ const DATA = join(appHome(), "data/pokemon-agents/sprites");
 const args = process.argv.slice(2);
 const sessionFilter = args.includes("--session") ? args[args.indexOf("--session") + 1] : null;
 const forceAnsi = args.includes("--ansi");
+const yard = args.includes("--yard");
 
 // --- Terminal size ---
 let cols = process.stdout.columns || 80;
 let rows = process.stdout.rows || 6;
+// On resize, keep every Pokemon at the same fraction of the width, and redraw from scratch:
+// old placements and labels sit at cells that no longer line up.
 process.stdout.on("resize", () => {
+  const was = cols;
   cols = process.stdout.columns || 80;
   rows = process.stdout.rows || 6;
+  for (const m of Object.values(mons)) {
+    m.x = rescale(m.x, was, cols);
+    m.from = rescale(m.from, was, cols);
+    m.target = rescale(m.target, was, cols);
+  }
+  redraw = true;
 });
 
 // --- State ---
@@ -45,7 +63,12 @@ let agentList = [];
 let useKitty = false;
 const mons = {}; // address -> { x, dir, moving, target, from, start, dur, pauseUntil, mood, lastActive }
 const spriteFrames = {}; // dex -> { frames: [path], delays: [ms], current: 0 }
-const placements = {}; // address -> placementId
+const placements = {}; // address -> { pid, img, row, col }: where its sprite is shown now
+const images = new Map(); // frame path -> image id, once sent
+let nextImage = 1000;
+let nextPid = 1;
+let lanes = []; // --yard: yardLanes()
+let redraw = true; // clear the screen and send every image again on the next frame
 
 // --- Helpers ---
 function hash(s) {

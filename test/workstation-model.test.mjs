@@ -117,7 +117,7 @@ test("a lead sent home stays home until its status changes", () => {
     { block: "b:b", state: "ask", since: 200, forYou: [] },
   ];
   const held = holdLeads({}, rows, "b:a");
-  assert.deepEqual(held, { "b:a": 100 });
+  assert.deepEqual(held, { "b:a": "q:100" });
   assert.deepEqual(planSlots({ rows, held }).pull, ["b:b"]);
   const later = [{ ...rows[0], since: 300 }, rows[1]];
   assert.deepEqual(holdLeads(held, later), {});
@@ -132,4 +132,17 @@ test("a PR waiting on someone else's review is not a need, and its section parse
   const [row] = boardRows([{ run: "2026-12-01-idem", short: "idem", block: "b:1", agent: null }], {}, review);
   assert.equal(row.review.length, 1);
   assert.equal(needsYou({ ...row, state: "turn" }), false);
+});
+
+test("a lead with something for you needs you even while a worker's message has it working", () => {
+  const item = [{ key: "f:Run the sign-in check" }];
+  const rows = [{ block: "b:w", state: "working", since: 100, forYou: item }];
+  assert.equal(needsYou(rows[0]), true);
+  assert.deepEqual(planSlots({ rows }).pull, ["b:w"]);
+  const held = holdLeads({}, rows, "b:w");
+  const later = [{ ...rows[0], state: "turn", since: 500 }];
+  assert.deepEqual(planSlots({ rows: later, held: holdLeads(held, later) }).pull, []);
+  const changed = [{ ...later[0], forYou: [...item, { key: "f:Merge #1" }] }];
+  assert.deepEqual(planSlots({ rows: changed, held: holdLeads(held, changed) }).pull, ["b:w"]);
+  assert.equal(needsYou({ ...rows[0], state: "gone" }), false);
 });

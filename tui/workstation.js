@@ -73,15 +73,26 @@ async function labelsIn(session, windowId) {
   for (const b of r.blocks ?? []) if (b.window_id === windowId && b.placement === "placed") out[b.block_id] = b.label;
   return out;
 }
-const idlePane = { block: { flavor: "com.superlogical.terminal.shell", label: IDLE_LABEL, options: { command: [NODE, `${REPO}/tui/slot-idle.js`], cwd: REPO } } };
+// The placeholder restarts itself if its process dies, like the board, so its pane never closes.
+const idlePane = { block: { flavor: "com.superlogical.terminal.shell", label: IDLE_LABEL,
+  options: { command: ["/bin/sh", "-c", 'until "$0" "$1"; do sleep 2; done', NODE, `${REPO}/tui/slot-idle.js`], cwd: REPO } } };
 
 // The slot column: the leads that need you, stacked top to bottom, or the placeholder when
 // there are none. A lead joins in place of the placeholder, or below the last lead.
 // `home`: the lead's run session from state.md. It is where the lead belongs, whatever session
 // it happened to be found in (a move interrupted earlier can leave it in the workstation).
 async function addToSlots(ws, s, block, labels, focus, home) {
-  const idle = Object.keys(labels).find((b) => labels[b] === IDLE_LABEL);
+  let idle = Object.keys(labels).find((b) => labels[b] === IDLE_LABEL);
   const last = s.slots.at(-1)?.block;
+  const board = Object.keys(labels).find((b) => labels[b] === "board");
+  if (!last && !idle && board) {
+    // The column is empty and its placeholder is gone (its pane was closed): put it back first.
+    await R.api("session.new_split", { anchor_id: board, direction: "horizontal", side: "before", ratio: 0.62, focus: false, layout: idlePane }, ws);
+    const blocks = (await R.api("session.list_blocks", {}, ws)).blocks ?? [];
+    idle = blocks.find((b) => b.label === IDLE_LABEL && b.placement === "placed")?.block_id;
+    if (!idle) throw new Error("could not restore the slot placeholder; press Cmd-Shift-H to repair");
+    log("placeholder restored", idle);
+  }
   let origin;
   if (last) origin = await R.pullIn(block, { hostSession: ws, anchor: last, direction: "vertical", side: "after", ratio: 0.5 });
   else if (idle) {
