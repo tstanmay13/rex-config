@@ -451,13 +451,13 @@ async function main() {
         } catch (e) { ui.note = e.message; log("request failed", e.message); }
       }
 
-      const typing = {};
+      const typing = {}, focused = {};
       for (const x of s.slots) {
         const c = await exec("rex", ["capture", "-s", ws, "-b", x.block]);
-        // A focused lead counts as typing: you may be about to answer it.
-        typing[x.block] = (c.code === 0 && promptText(c.stdout) !== "") || win.focused_block_id === x.block;
+        typing[x.block] = c.code === 0 && promptText(c.stdout) !== "";
+        focused[x.block] = win.focused_block_id === x.block;
       }
-      const plan = planSlots({ slots: s.slots, rows, typing, held: s.held });
+      const plan = planSlots({ slots: s.slots, rows, typing, focused, held: s.held });
       if (plan.send.length || plan.pull.length) log("slots", "send", plan.send.join(",") || "-", "pull", plan.pull.join(",") || "-");
       for (const b of plan.send) await removeFromSlots(ws, s, b);
       s.slots = s.slots.map((x) => { const p = plan.slots.find((y) => y.block === x.block); return p ? { ...p, origin: x.origin } : x; });

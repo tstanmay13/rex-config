@@ -81,16 +81,21 @@ export function boardRows(leads, forYou = {}, review = {}) {
 
 export const MAX_SLOTS = 3;
 export const MANUAL_GRACE_MS = 60_000;
+// A focused pane with an empty prompt: Rex leaves focus where you last clicked, so focus alone
+// can't mean you're still there. It holds a lead while it works on what you asked, then this long.
+export const FOCUS_GRACE_MS = 60_000;
 
 // Who sits in the slot column. Every lead that needs you is there (up to `max`, stacked); one
 // that stops needing you leaves after GRACE_MS, so an empty column means nothing needs you.
 //   slots:  [{ block, leftAt?, manual? }]   typing: { block: true } when its prompt has text
+//   focused: { block: true } when its pane has keyboard focus
 //   held:   leads you sent home, see holdLeads()
-// A lead never leaves while you have text in its prompt or its pane has focus (`typing`). One
-// you brought in yourself (manual) gets MANUAL_GRACE_MS instead, so you can talk to it, but it
-// still leaves once nothing needs you: an empty column always means nothing does.
+// A lead never leaves while you have text in its prompt (`typing`). A focused one stays while it
+// works (you probably just asked it something) and FOCUS_GRACE_MS after. One you brought in
+// yourself (manual) gets MANUAL_GRACE_MS, so you can talk to it, but it still leaves once
+// nothing needs you: an empty column always means nothing does.
 // Returns { send: [blocks], pull: [blocks], slots }.
-export function planSlots({ slots = [], rows = [], typing = {}, now = Date.now(), held = {}, max = MAX_SLOTS }) {
+export function planSlots({ slots = [], rows = [], typing = {}, focused = {}, now = Date.now(), held = {}, max = MAX_SLOTS }) {
   const live = new Set(rows.filter((r) => r.state !== "gone").map((r) => r.block));
   const waiting = rows.filter((r) => needsYou(r) && !(Object.hasOwn(held, r.block) && held[r.block] === waitKey(r))).map((r) => r.block);
   const keep = [], send = [];
@@ -98,9 +103,11 @@ export function planSlots({ slots = [], rows = [], typing = {}, now = Date.now()
     if (!live.has(s.block)) send.push(s.block);
     else if (waiting.includes(s.block)) keep.push({ block: s.block, origin: s.origin });
     else if (typing[s.block]) keep.push({ ...s, leftAt: undefined });
+    else if (focused[s.block] && rows.find((r) => r.block === s.block)?.state === "working") keep.push({ ...s, leftAt: undefined });
     else {
       const leftAt = s.leftAt ?? now;
-      if (now - leftAt < (s.manual ? MANUAL_GRACE_MS : GRACE_MS)) keep.push({ ...s, leftAt }); else send.push(s.block);
+      const grace = Math.max(GRACE_MS, s.manual ? MANUAL_GRACE_MS : 0, focused[s.block] ? FOCUS_GRACE_MS : 0);
+      if (now - leftAt < grace) keep.push({ ...s, leftAt }); else send.push(s.block);
     }
   }
   const here = new Set(keep.map((s) => s.block));

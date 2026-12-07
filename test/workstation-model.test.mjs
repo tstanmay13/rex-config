@@ -66,7 +66,7 @@ test("planSlots never sends a lead home while you are typing in it, or while it 
   assert.deepEqual(p.slots.map((s) => [s.block, s.leftAt]), [["a", undefined], ["b", undefined]]);
 });
 
-test("a lead you brought in stays a minute, or while you type or focus it, then leaves", async () => {
+test("a lead you brought in stays a minute, or while you type in it, then leaves", async () => {
   const { MANUAL_GRACE_MS } = await import("../tui/workstation-model.js");
   const p = planSlots({ slots: [{ block: "a", manual: true, leftAt: 0 }], rows: [row("a", "working")], now: MANUAL_GRACE_MS - 1 });
   assert.deepEqual(p.send, []);
@@ -74,6 +74,22 @@ test("a lead you brought in stays a minute, or while you type or focus it, then 
   assert.deepEqual(planSlots({ slots: p.slots, rows: [row("a", "working")], typing: { a: true }, now: 10 * MANUAL_GRACE_MS }).send, []);
   const asked = planSlots({ slots: p.slots, rows: [row("a", "ask")], now: 10 * GRACE_MS });
   assert.equal(asked.slots[0].manual, undefined);
+});
+
+test("focus alone holds a lead only while it works on what you asked, then a minute more", async () => {
+  const { FOCUS_GRACE_MS } = await import("../tui/workstation-model.js");
+  // You asked it something from its pane: it's working, focused, prompt empty. It stays.
+  let p = planSlots({ slots: [{ block: "a", leftAt: 0 }], rows: [row("a", "working")], focused: { a: true }, now: 10 * FOCUS_GRACE_MS });
+  assert.deepEqual([p.send, p.slots[0].leftAt], [[], undefined]);
+  // It answered and needs nothing. Focus stays there (Rex doesn't move it), but it still leaves.
+  const done = 20 * FOCUS_GRACE_MS;
+  p = planSlots({ slots: p.slots, rows: [row("a", "turn")], focused: { a: true }, now: done });
+  assert.deepEqual(p.send, []);
+  p = planSlots({ slots: p.slots, rows: [row("a", "turn")], focused: { a: true }, now: done + FOCUS_GRACE_MS - 1 });
+  assert.deepEqual(p.send, []);
+  assert.deepEqual(planSlots({ slots: p.slots, rows: [row("a", "turn")], focused: { a: true }, now: done + FOCUS_GRACE_MS }).send, ["a"]);
+  // Text in its prompt still holds it for as long as it's there.
+  assert.deepEqual(planSlots({ slots: p.slots, rows: [row("a", "turn")], typing: { a: true }, focused: { a: true }, now: done * 10 }).send, []);
 });
 
 test("planSlots frees a slot whose lead's pane or run is gone", () => {
