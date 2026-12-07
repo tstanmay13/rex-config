@@ -1,15 +1,36 @@
--- The workstation: one window with a reply slot on the left and the orchestrator board on the
--- right (tui/workstation.js). An orchestrator that needs you moves into the slot, live, and you
--- answer it there; workers never move.
---   Cmd-Shift-H  switch between the workstation and daily (creates or repairs the workstation)
---   Cmd-W        on the workstation's slot, sends the lead home instead of closing it
+-- The workstation: one window with three columns: daily (giga-orch's daily pane, pinned), the
+-- reply slot, and the orchestrator board (tui/workstation.js). An orchestrator that needs you
+-- moves into the slot, live, and you answer it there; workers never move.
+--   Cmd-Shift-H  go to the workstation; inside it, jump between daily and the slot
+--   Cmd-Shift-J  put the next orchestrator that needs you in the slot
+--   Cmd-Shift-B  focus the board
+--   Cmd-W        on the slot, sends the lead home; on daily or the board, does nothing
 
 local NODE = os.getenv("REX_CONFIG_NODE") or "node"
 local WS = os.getenv("REX_WORKSTATION_SESSION") or "workstation"
 local DAILY = os.getenv("REX_DAILY_SESSION") or "giga-orch"
 local REX = os.getenv("REX_BIN") or "/opt/homebrew/bin/rex"
 local SHELL = "com.superlogical.terminal.shell"
-local SLOT_RATIO = 0.62 -- the slot's share of the width
+local SLOT_RATIO = 0.62 -- the slot's share of the width until daily is pinned (the board resizes then)
+local FIXED = { board = true, ["slot-idle"] = true, daily = true } -- blocks that are never the slot lead
+
+local function node_ws(...)
+  local argv = { NODE, REX_CONFIG_REPO .. "/tui/workstation.js", ... }
+  rex.exec(argv, { cwd = REX_CONFIG_REPO, timeout = 20 })
+end
+
+-- The workstation's placed blocks: { label = block_id } plus the slot lead, if any.
+local function ws_blocks(id)
+  local by, lead = {}, nil
+  local r = rex.call("session.list_blocks", { session_id = id })
+  for _, b in ipairs((r and r.blocks) or {}) do
+    if b.placement == "placed" then
+      by[b.label] = b.block_id
+      if not FIXED[b.label] then lead = b.block_id end
+    end
+  end
+  return by, lead
+end
 
 local function session_id(label)
   local r = rex.call("session.list", {})
@@ -36,7 +57,7 @@ local function ws_window(id)
   for _, b in ipairs((r and r.blocks) or {}) do
     if b.window_id == w.window_id and b.placement == "placed" then
       labels[b.label] = b.block_id
-      if b.label ~= "board" and b.label ~= "slot-idle" then others = others + 1 end
+      if not FIXED[b.label] then others = others + 1 end
     end
   end
   local root
@@ -73,10 +94,14 @@ rex.action{
   run = function(ctx)
     local id = session_id(WS)
     if id and ctx.session_id == id then
-      local daily = session_id(DAILY)
-      if daily then rex.client.queue("session.select", { session_id = daily }) end
+      -- Inside: jump between daily and the slot.
+      local by, lead = ws_blocks(id)
+      local slot = lead or by["slot-idle"]
+      local to = (ctx.block_id == by.daily) and slot or by.daily or slot
+      if to then rex.call("session.focus_block", { session_id = id, block_id = to }) end
       return true
     end
+    node_ws("--pin")
     if id then
       rex.exec({ REX, "do", "-s", id, "workstation_repair" }, { timeout = 20 })
     else
@@ -106,19 +131,39 @@ rex.action{
   end,
 }
 
+rex.action{
+  name = "workstation_next", title = "Next Orchestrator That Needs You", category = "Workstation",
+  description = "Put the next orchestrator that needs you in the workstation's slot.",
+  run = function(ctx)
+    node_ws("--next")
+    local id = session_id(WS)
+    if id and ctx.session_id ~= id then rex.client.queue("session.select", { session_id = id }) end
+    return true
+  end,
+}
+
+rex.action{
+  name = "workstation_board", title = "Focus the Workstation Board", category = "Workstation",
+  run = function(ctx)
+    local id = session_id(WS)
+    if not id then return false end
+    if ctx.session_id ~= id then rex.client.queue("session.select", { session_id = id }) end
+    local by = ws_blocks(id)
+    if by.board then rex.call("session.focus_block", { session_id = id, block_id = by.board }) end
+    return true
+  end,
+}
+
 -- Cmd-W: in the workstation, the lead in the slot goes home rather than closing (closing it
--- would end the orchestrator). Elsewhere it closes the pane, tab or window as before.
+-- would end the orchestrator), and daily and the board stay put. Elsewhere it closes the pane,
+-- tab or window as before.
 rex.action{
   name = "close_or_home", title = "Close (or Send Home from the Workstation)", category = "Workstation",
   run = function(ctx)
     if ctx.session_id and ctx.session_id == session_id(WS) and ctx.block_id then
-      local r = rex.call("session.list_blocks", { session_id = ctx.session_id })
-      for _, b in ipairs((r and r.blocks) or {}) do
-        if b.block_id == ctx.block_id and b.label ~= "board" and b.label ~= "slot-idle" then
-          rex.exec({ NODE, REX_CONFIG_REPO .. "/tui/workstation.js", "--home" }, { cwd = REX_CONFIG_REPO, timeout = 20 })
-          return true
-        end
-      end
+      local by, lead = ws_blocks(ctx.session_id)
+      if ctx.block_id == lead then node_ws("--home") end
+      return true
     end
     rex.client.queue("client.close", {})
     return true
@@ -126,4 +171,6 @@ rex.action{
 }
 
 rex.bind("cmd+shift+h", "workstation_toggle")
+rex.bind("cmd+shift+j", "workstation_next")
+rex.bind("cmd+shift+b", "workstation_board")
 rex.bind("cmd+w", "close_or_home")

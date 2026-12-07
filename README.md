@@ -94,27 +94,25 @@ The full map is in `rex/keys.lua`. Run `rex keymap` to see what each key does af
 
 ## Workstation
 
-The workstation is one Rex session where you answer every orchestrator without opening its session. Only orchestrators (run leads) appear here; workers never move. daily (`giga-orch`) stays in its own session.
+The workstation is one Rex session where you talk to daily and answer every orchestrator without opening their sessions. It has three columns:
 
-- **Left, the slot.** When a lead needs you, its live pane moves into the slot and you answer it there. The program keeps running through the move. When it stops needing you, it stays for 15 seconds, then goes home if another lead is waiting. It never moves while you have text in its prompt.
-- **Right, the board** (`tui/workstation.js`). One row per orchestrator, most urgent first:
-  - `?` a question or permission prompt;
-  - `⚑` orchestrate "for you" items, first one shown;
-  - `●` working; `▶` marks the lead in the slot.
-
-  Space expands a row to show where the run stands (Claude's recap), every "for you" item, and the lead's last message.
+- **Left, daily.** giga-orch's `daily` pane, pinned here, live. If it's missing, the board pulls it back in.
+- **Middle, the slot.** When an orchestrator (run lead) needs you, its live pane moves in and you answer it there. When you've answered and another lead is waiting, it goes home after 15 seconds and the next one moves in. It never moves while you have text in its prompt. Workers never move.
+- **Right, the board** (`tui/workstation.js`). One row per orchestrator, most urgent first: `?` a question or permission prompt, `⚑` "for you" items, `●` working, `▶` the one in the slot. Space expands a row: where the run stands, every "for you" item, and the lead's last message.
 
 | Key | What it does |
 | --- | --- |
-| Cmd-Shift-H | Switch between the workstation and daily. Creates the workstation the first time and puts back the board or slot if either is missing. |
-| Enter (board) | Bring the selected lead into the slot. |
-| Space / → / ← (board) | Expand or collapse the row's context. |
-| o (board) | Open the row's PR. |
-| Cmd-W | In the slot, sends the lead home instead of closing it. Elsewhere it closes as usual. |
+| Cmd-Shift-H | Go to the workstation. Inside it, jump between daily and the slot. |
+| Cmd-Shift-J | Put the next orchestrator that needs you in the slot. |
+| Cmd-Shift-B | Focus the board. |
+| Cmd-Alt-Arrows | Move focus between the columns (Rex). |
+| Cmd-Shift-Enter | Zoom the focused pane to the full window, and back (Rex). |
+| Cmd-W | On the slot, send the lead home. On daily or the board, nothing. Elsewhere it closes as usual. |
+| Board: j/k, Space, Enter, o | Move, expand context, bring that lead into the slot, open its PR. |
 
-A lead you send home stays home until it reports a new status. Leads address their own run session with `-s <session_id>` from `state.md` (orchestrate 0.1.6+), so they keep reaching their workers from the slot.
+A lead you send home stays home until it reports a new status. Leads address their own run session with `-s <session_id>` from `state.md` (orchestrate 0.1.6+), so they keep reaching their workers from the slot. daily is now in the workstation session, so a `rex` command daily runs without `-s` acts on the workstation, not giga-orch.
 
-The slot's origin is kept in `~/.local/state/rex-config/workstation.json`, and every move is logged to `workstation.log` in the same folder. `node tui/workstation.js --home` sends the slot's lead home; do that before closing the workstation session, because closing it ends the lead in the slot.
+Positions are kept in `~/.local/state/rex-config/workstation.json`, and every move is logged to `workstation.log` beside it. Before closing the workstation session, run `node tui/workstation.js --home-all` to send daily and the slot lead home; closing the session would end them. `--pin` pins daily again.
 
 ## Pokémon
 

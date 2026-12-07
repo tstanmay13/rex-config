@@ -28,7 +28,7 @@ export function blocksIn(node) {
   if (node.split) return [...blocksIn(node.split.before), ...blocksIn(node.split.after)];
   return [...blocksIn(node.before), ...blocksIn(node.after)];
 }
-const windowBlocks = (w) => (w.layers ?? []).flatMap((l) => blocksIn(l.layout ?? l));
+export const windowBlocks = (w) => (w.layers ?? []).flatMap((l) => blocksIn(l.layout ?? l));
 
 // Where a block is: { session_id, label, window, index, next } or null.
 export async function locate(block) {

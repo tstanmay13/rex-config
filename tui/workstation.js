@@ -5,6 +5,11 @@
 //   node tui/workstation.js               run the board (inside the workstation's board pane)
 //   node tui/workstation.js --home        send the lead in the slot back to its own session
 //   node tui/workstation.js --bring BLOCK put a lead in the slot now
+//   node tui/workstation.js --next        put the next lead that needs you in the slot
+//   node tui/workstation.js --home-all    send the slot lead and daily home (before closing it)
+//   node tui/workstation.js --pin         pin daily again after --home-all
+//
+// daily (the giga-orch "daily" window) is pinned on the left, beside the slot.
 //
 // Only orchestrator leads appear: each run names its lead in state.md (orchestrate 0.1.7+,
 // "**Rex session:** <label> (<session>) · lead <block>"). Workers never move or show here.
@@ -31,6 +36,10 @@ const PIDFILE = () => join(stateHome(), "workstation.pid");
 const LOG = () => join(stateHome(), "workstation.log");
 const POLL_MS = 10_000;
 const IDLE_LABEL = "slot-idle";
+const DAILY = process.env.REX_DAILY_SESSION || "giga-orch";
+const DAILY_WINDOW = process.env.REX_DAILY_WINDOW || "daily";
+const DAILY_LABEL = "daily";
+const LEFT = 0.74; // daily and the slot share this much of the width, evenly; the board gets the rest
 function log(...a) { try { appendFileSync(LOG(), `${new Date().toISOString()} ${a.join(" ")}\n`); } catch {} }
 
 // ---------- state ----------
@@ -72,6 +81,27 @@ async function fillSlot(ws, block, idle, focus) {
 async function emptySlot(ws, slot) {
   await R.api("session.new_split", { anchor_id: slot.block, direction: "horizontal", side: "after", ratio: 0.5, focus: false, layout: idlePane }, ws);
   await R.sendHome(slot.block, slot.origin, ws);
+}
+
+// daily: the block pinned before, wherever it is now, else the only block of the daily window.
+async function findDaily(s) {
+  if (s.daily?.block && await R.locate(s.daily.block)) return s.daily.block;
+  const d = (await R.sessions()).find((x) => x.label === DAILY);
+  if (!d) return null;
+  const w = ((await R.view(d.session_id)).windows ?? []).find((x) => x.label === DAILY_WINDOW);
+  const blocks = w ? R.windowBlocks(w) : [];
+  return blocks.length === 1 ? blocks[0] : null;
+}
+// Pin daily left of the slot and size the three columns.
+async function pinDaily(ws, s, slotBlock, board) {
+  const block = await findDaily(s);
+  if (!block) return;
+  const origin = await R.pullIn(block, { hostSession: ws, anchor: slotBlock, direction: "horizontal", side: "before", ratio: 0.5 });
+  await R.api("session.set_block_label", { block_id: block, label: DAILY_LABEL }, ws);
+  await R.api("session.resize_pane", { before_block_id: slotBlock, after_block_id: board, direction: "horizontal", ratio: LEFT }, ws)
+    .catch((e) => log("resize failed", e.message));
+  s.daily = { block, origin };
+  log("pinned daily", block);
 }
 
 // ---------- the board ----------
@@ -117,7 +147,7 @@ function rowLines(r, ui, cols) {
   const lines = [head, `    ${need ? C.sub : C.dim}${fit(String(what).replace(/\s+/g, " "), cols - 5)}${C.off}`];
   if (ui.open.has(r.run)) {
     const ctx = ui.ctx[r.run];
-    const w = cols - 6;
+    const w = cols - 8; // 6 columns of indent, plus margin for a leading space kept by wrap()
     const sec = (t) => lines.push(`    ${C.mauve}${t}${C.off}`);
     if (ctx?.recap) { sec("Where it stands"); for (const l of wrap(ctx.recap, w)) lines.push(`      ${C.ital}${C.sub}${l}${C.off}`); }
     if (r.forYou.length) {
@@ -189,6 +219,13 @@ async function main() {
       const labels = await labelsIn(ws, win.window_id);
       const idle = () => Object.entries(labels).find(([, l]) => l === IDLE_LABEL)?.[0];
       if (s.slot && !labels[s.slot.block]) { log("slot lead left by other means", s.slot.block); s.slot = null; }
+      if (!s.noDaily && !Object.values(labels).includes(DAILY_LABEL)) {
+        const slotBlock = Object.keys(labels).find((b) => b !== me);
+        if (slotBlock) {
+          try { await pinDaily(ws, s, slotBlock, me); } catch (e) { ui.note = `daily: ${e.message}`; log("pin daily failed", e.message); }
+          Object.assign(labels, await labelsIn(ws, win.window_id));
+        }
+      }
 
       const agents = await listAgents();
       const runs = await listRuns();
@@ -197,6 +234,18 @@ async function main() {
       s.held = holdLeads(s.held, rows);
       for (const q of takeRequests()) {
         try {
+          if (q.pin) s.noDaily = false;
+          if (q.next) {
+            const next = rows.find((r) => needsYou(r) && r.block !== s.slot?.block && r.agent);
+            if (next) q.bring = next.block; else ui.note = "nothing else needs you";
+          }
+          if (q.homeAll) {
+            if (s.slot) { await emptySlot(ws, s.slot); s.slot = null; }
+            const d = Object.keys(labels).find((b) => labels[b] === DAILY_LABEL);
+            if (d && s.daily?.origin) await R.sendHome(d, s.daily.origin, ws);
+            s.noDaily = true;
+            log("home-all");
+          }
           if (q.home && s.slot) { s.held = holdLeads(s.held, rows, s.slot.block); await emptySlot(ws, s.slot); s.slot = null; }
           if (q.bring && q.bring !== s.slot?.block && q.bring !== me) {
             if (s.slot) { s.held = holdLeads(s.held, rows, s.slot.block); await emptySlot(ws, s.slot); s.slot = null; Object.assign(labels, await labelsIn(ws, win.window_id)); }
@@ -287,5 +336,8 @@ async function main() {
 const argv = process.argv.slice(2);
 const flag = (n) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : null; };
 if (argv.includes("--home")) request({ home: true });
+else if (argv.includes("--home-all")) request({ homeAll: true });
+else if (argv.includes("--next")) request({ next: true });
+else if (argv.includes("--pin")) request({ pin: true });
 else if (flag("--bring")) request({ bring: flag("--bring") });
 else await main();

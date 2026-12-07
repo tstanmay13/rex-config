@@ -25,7 +25,9 @@ import { exec, stateHome } from "./lib/host.js";
 function parked() {
   try {
     const d = JSON.parse(readFileSync(join(stateHome(), "workstation.json"), "utf8"));
-    return d.slot?.origin ? { [d.slot.block]: d.slot.origin } : {};
+    const out = {};
+    for (const x of [d.slot, d.daily]) if (x?.origin) out[x.block] = x.origin;
+    return out;
   } catch { return {}; }
 }
 
