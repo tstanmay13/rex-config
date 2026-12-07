@@ -112,6 +112,12 @@ The workstation is one Rex session where you talk to daily and answer every orch
 
 A lead you send home stays home until it reports a new status. Leads address their own run session with `-s <session_id>` from `state.md` (orchestrate 0.1.6+), so they keep reaching their workers from the slot. daily is now in the workstation session, so a `rex` command daily runs without `-s` acts on the workstation, not giga-orch.
 
+**Workstreams.** Each orchestrate run lives in its own Rex session named after it, with its lead in a window called `lead` and each worker in a window labelled with its unit id, `verifier` or `runner`. The lead opens those worker windows itself (orchestrate 0.1.6+). `ws` (`tui/ws.js`, linked to `~/.local/bin/ws`) starts and ends them, so daily can do it for you:
+
+- `ws new <slug> "<task>"` opens the session and runs `/orchestrate <task>` in it. The lead shows up on the board once it records its session.
+- `ws close <slug>` refuses while the run is open (ask its lead to close the run first, or pass `--force`). It sends the lead home if it is in the slot column, then kills the session.
+- `ws ls` lists workstreams and what each is doing.
+
 Positions are kept in `~/.local/state/rex-config/workstation.json`, and every move is logged to `workstation.log` beside it. Before closing the workstation session, run `node tui/workstation.js --home-all` to send daily and the slot lead home; closing the session would end them. `--pin` pins daily again.
 
 ## Pokémon

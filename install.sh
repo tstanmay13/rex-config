@@ -28,6 +28,10 @@ else
 fi
 rex config reload
 
+say "ws command (start and close workstreams): ~/.local/bin/ws"
+mkdir -p "$HOME/.local/bin"
+ln -sfn "$REPO/tui/ws.js" "$HOME/.local/bin/ws"
+
 say "Agent skill (Claude Code, Codex...)"
 rex skill setup
 
