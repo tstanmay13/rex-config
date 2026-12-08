@@ -31,7 +31,7 @@ const rex = async (...a) => { const r = await exec("rex", a); if (r.code !== 0) 
 async function runFor(label) {
   const runs = await listRuns();
   const mine = runs.filter((r) => rexSession(r.text ?? "")?.label === label);
-  const rows = boardRows(findLeads(mine, await listAgents()), forYouByRun(mine), reviewByRun(mine), loadPunted());
+  const rows = boardRows(findLeads(mine, await listAgents()), forYouByRun(mine), reviewByRun(mine), loadPunted(mine));
   return { runs: mine, row: rows[0] ?? null };
 }
 
@@ -73,7 +73,7 @@ if (cmd === "new") {
   console.log(`closed ${slug}.`);
 } else if (cmd === "ls") {
   const runs = await listRuns();
-  const rows = boardRows(findLeads(runs, await listAgents()), forYouByRun(runs), reviewByRun(runs), loadPunted());
+  const rows = boardRows(findLeads(runs, await listAgents()), forYouByRun(runs), reviewByRun(runs), loadPunted(runs));
   for (const r of rows) {
     const what = r.punted ? "punted" : needsYou(r) ? "needs you" : r.review.length ? "in review" : r.state;
     console.log(`${(rexSession(runs.find((x) => x.run === r.run)?.text ?? "")?.label ?? r.short).padEnd(32)} ${what}`);

@@ -377,7 +377,7 @@ async function main() {
   if (!me) { console.error("workstation.js runs inside the workstation's board pane (REX_BLOCK is unset)."); process.exit(1); }
   mkdirSync(stateHome(), { recursive: true });
   writeFileSync(PIDFILE(), String(process.pid));
-  const ui = { rows: [], sel: 0, open: new Set(), ctx: {}, inSlots: new Set(), note: "", collapsed: !!load().collapsed, repos: {}, verdicts: {}, promos: {} };
+  const ui = { rows: [], sel: 0, open: new Set(), ctx: {}, inSlots: new Set(), note: "", collapsed: !!load().collapsed, repos: {}, verdicts: {}, promos: {}, runs: [] };
   let turn = 0; // Cmd-Shift-J rotates through the leads already in the column
   let busy = false, again = false;
 
@@ -403,7 +403,8 @@ async function main() {
       const labels = await labelsIn(ws, win.window_id);
       const agents = await listAgents();
       const runs = await listRuns();
-      const rows0 = boardRows(findLeads(runs, agents), forYouByRun(runs), reviewByRun(runs), loadPunted());
+      ui.runs = runs;
+      const rows0 = boardRows(findLeads(runs, agents), forYouByRun(runs), reviewByRun(runs), loadPunted(runs));
       const idle = () => Object.entries(labels).find(([, l]) => l === IDLE_LABEL)?.[0];
       // Safety net: a move interrupted part way can leave a lead in a spare workstation window,
       // or a temporary pane behind. Send such leads to their run session and close our temporary
@@ -596,7 +597,7 @@ async function main() {
     else if (k === "c") { request({ toggleBoard: true }); pass(); }
     else if (row && k === "p") {
       // Punt: it stays here, dimmed, but stops coming into the slot column until you unpunt it.
-      const now = togglePunt(row.run);
+      const now = togglePunt(row.run, ui.runs ?? []);
       log(now ? "punted" : "unpunted", row.run);
       ui.note = now ? `punted ${row.short}` : `unpunted ${row.short}`;
       pass();

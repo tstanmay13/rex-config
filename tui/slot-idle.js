@@ -53,7 +53,7 @@ async function refresh() {
   try {
     const runs = await listRuns();
     agents = await listAgents();
-    rows = boardRows(findLeads(runs, agents), forYouByRun(runs), reviewByRun(runs), loadPunted());
+    rows = boardRows(findLeads(runs, agents), forYouByRun(runs), reviewByRun(runs), loadPunted(runs));
   } catch {}
   draw();
 }

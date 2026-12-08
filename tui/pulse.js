@@ -107,7 +107,7 @@ async function poll() {
   try {
     const [runs, list] = await Promise.all([listRuns(), listAgents()]);
     raw = new Map(list.map((a) => [a.address, a]));
-    leadRows = boardRows(findLeads(runs, list), forYouByRun(runs), {}, loadPunted());
+    leadRows = boardRows(findLeads(runs, list), forYouByRun(runs), {}, loadPunted(runs));
     const now = Date.now();
     // Until an agent's screen has been read, keep what the log last said, so a restart doesn't
     // log every quiet agent as working and then as finished.
