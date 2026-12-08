@@ -1,7 +1,7 @@
 // node --test test/merge-model.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { pathRe, branchRules, parseCodeowners, ownersOf, approvers, verdict, isPromotion, promotionTitle, promotionRows } from "../tui/merge-model.js";
+import { pathRe, branchRules, parseCodeowners, ownersOf, approvers, verdict, isPromotion, promotionTitle, promotionRows, triggeredBy } from "../tui/merge-model.js";
 
 // A typical setup: a one-approval rule you can bypass, a workflows rule you can't, and a
 // required check.
@@ -109,4 +109,13 @@ test("promotions: only promote/ branches, approved first, drafts last", () => {
   assert.deepEqual(promotionTitle(list[1].title), { what: "gw", after: 3 });
   assert.equal(promotionTitle(list[0].title).what, "api");
   assert.ok(isPromotion("promote/x") && !isPromotion("feature/promote/x"));
+});
+
+test("promotions: only the ones you started", () => {
+  const p = (n, who) => ({ number: n, title: "promote(x): dev → prod", headRefName: "promote/x", isDraft: false,
+    author: { login: "app/bot" }, reviews: [], body: `## Promotion\n\nTriggered by: @${who}\n` });
+  assert.equal(triggeredBy(p(1, "me").body), "me");
+  assert.equal(triggeredBy(p(1, "github-actions[bot]").body), "github-actions[bot]");
+  assert.equal(triggeredBy("no line"), null);
+  assert.deepEqual(promotionRows([p(1, "me"), p(2, "someone"), p(3, "github-actions[bot]")], "me").map((r) => r.pr), [1]);
 });

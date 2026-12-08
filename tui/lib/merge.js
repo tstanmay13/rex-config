@@ -66,11 +66,18 @@ export async function mergeVerdict(repo, n) {
   });
 }
 
-// The repo's open promotions (see promotionRows), cached for a minute; [] when GitHub can't be asked.
+// Your GitHub login, for the promotions you started.
+const me = () => cached("me", REPO_TTL, async () => (await gh(["api", "user"])).login);
+
+// The repo's open promotions that you started (see promotionRows), cached for a minute; []
+// when GitHub can't be asked.
 export async function promotions(repo) {
   if (!repo) return [];
-  return (await cached(`promotions:${repo}`, 60_000, async () => promotionRows(await gh([
-    "pr", "list", "-R", repo, "--state", "open", "--search", "head:promote/", "--limit", "50",
-    "--json", "number,title,headRefName,isDraft,author,reviews,url",
-  ])))) ?? [];
+  return (await cached(`promotions:${repo}`, 60_000, async () => {
+    const login = await me();
+    if (!login) return [];
+    const list = await gh(["pr", "list", "-R", repo, "--state", "open", "--search", "head:promote/", "--limit", "50",
+      "--json", "number,title,headRefName,isDraft,author,reviews,url,body"]);
+    return promotionRows(list, login);
+  })) ?? [];
 }

@@ -144,13 +144,17 @@ export function promotionTitle(title = "") {
   return { what: m ? `${m[1]}${to}` : body.trim(), after: after ? Number(after[1]) : null };
 }
 
-// Open promotions from `gh pr list --json number,title,headRefName,isDraft,author,reviews,url`,
+// Who started a promotion: its body's "Triggered by: @login" line, or null.
+export const triggeredBy = (body = "") => /triggered by:\s*@([\w.\[\]-]+)/i.exec(body)?.[1] ?? null;
+
+// Open promotions from `gh pr list --json number,title,headRefName,isDraft,author,reviews,url,body`,
+// only those `me` started when `me` is given,
 // each { pr, what, url, after, approvedBy, state: "approved" | "none" | "draft" }: approved
 // first, then those still waiting for an approval, then drafts (waiting on another PR).
-export function promotionRows(list = []) {
+export function promotionRows(list = [], me = null) {
   const order = { approved: 0, none: 1, draft: 2 };
   return list
-    .filter((p) => isPromotion(p.headRefName))
+    .filter((p) => isPromotion(p.headRefName) && (!me || triggeredBy(p.body) === me))
     .map((p) => {
       const approvedBy = approvers(p.reviews ?? [], p.author?.login ?? "");
       const state = p.isDraft ? "draft" : approvedBy.length ? "approved" : "none";
