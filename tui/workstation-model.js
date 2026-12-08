@@ -106,6 +106,8 @@ export function planSlots({ slots = [], rows = [], typing = {}, focused = {}, bu
   const keep = [], send = [];
   for (const s of slots) {
     if (!live.has(s.block)) send.push(s.block);
+    // Punted: it goes home now, not after the grace period, unless you're typing in it.
+    else if (rows.find((r) => r.block === s.block)?.punted && !typing[s.block]) send.push(s.block);
     else if (waiting.includes(s.block)) keep.push({ block: s.block, origin: s.origin });
     else if (typing[s.block]) keep.push({ ...s, leftAt: undefined });
     else if (focused[s.block] && (busy[s.block] ?? rows.find((r) => r.block === s.block)?.state === "working")) keep.push({ ...s, leftAt: undefined });

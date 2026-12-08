@@ -228,3 +228,10 @@ test("prSections leaves out PRs listed elsewhere (promotions)", async () => {
   const s = prSections(prs, {}, new Set([1]));
   assert.deepEqual([s.mine.map((x) => x.pr), s.blocked.map((x) => x.pr)], [[], [2]]);
 });
+
+test("planSlots: a punted lead leaves its slot at once, unless you're typing in it", async () => {
+  const { planSlots } = await import("../tui/workstation-model.js");
+  const row = { block: "b1", state: "turn", forYou: [{ key: "x" }], punted: true };
+  assert.deepEqual(planSlots({ slots: [{ block: "b1" }], rows: [row] }).send, ["b1"]);
+  assert.deepEqual(planSlots({ slots: [{ block: "b1" }], rows: [row], typing: { b1: true } }).send, []);
+});

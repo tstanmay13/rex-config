@@ -366,6 +366,12 @@ function askGitHub(ui) {
 }
 
 // ---------- main loop ----------
+// An uncaught error ends the board (its pane's loop restarts it); log why first, since the
+// pane's own output is gone once the restarted board redraws.
+for (const ev of ["uncaughtException", "unhandledRejection"]) {
+  process.on(ev, (e) => { try { log(`${ev}:`, e?.stack ?? e); } catch {} process.exit(1); });
+}
+
 async function main() {
   const me = process.env.REX_BLOCK;
   if (!me) { console.error("workstation.js runs inside the workstation's board pane (REX_BLOCK is unset)."); process.exit(1); }
