@@ -3,7 +3,7 @@
 // minutes; a PR's own state is cached for 45 seconds. Every call is gh, as you.
 
 import { exec } from "./host.js";
-import { branchRules, parseCodeowners, verdict } from "../merge-model.js";
+import { branchRules, parseCodeowners, verdict, promotionRows } from "../merge-model.js";
 
 const REPO_TTL = 10 * 60_000, PR_TTL = 45_000;
 const cache = new Map(); // key -> { at, value, pending }
@@ -64,4 +64,13 @@ export async function mergeVerdict(repo, n) {
     const teams = Object.fromEntries(await Promise.all([...new Set(keys)].map(async (k) => [k, await team(info, k)])));
     return verdict(pr, rules, (k) => teams[k] ?? null, info.owners);
   });
+}
+
+// The repo's open promotions (see promotionRows), cached for a minute; [] when GitHub can't be asked.
+export async function promotions(repo) {
+  if (!repo) return [];
+  return (await cached(`promotions:${repo}`, 60_000, async () => promotionRows(await gh([
+    "pr", "list", "-R", repo, "--state", "open", "--search", "head:promote/", "--limit", "50",
+    "--json", "number,title,headRefName,isDraft,author,reviews,url",
+  ])))) ?? [];
 }

@@ -1,7 +1,7 @@
 // node --test test/merge-model.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { pathRe, branchRules, parseCodeowners, ownersOf, approvers, verdict } from "../tui/merge-model.js";
+import { pathRe, branchRules, parseCodeowners, ownersOf, approvers, verdict, isPromotion, promotionTitle, promotionRows } from "../tui/merge-model.js";
 
 // A typical setup: a one-approval rule you can bypass, a workflows rule you can't, and a
 // required check.
@@ -90,4 +90,23 @@ test("code owners bind only when a rule you can't bypass requires them", () => {
   const ui = (k) => (k === "org/ui" ? { name: "ui", logins: ["uma"] } : null);
   assert.equal(verdict(pr(["apps/ui/x.ts"]), strict, ui, owners).why, "needs org/ui");
   assert.equal(verdict(pr(["apps/ui/x.ts"], { reviews: [{ author: { login: "uma" }, state: "APPROVED" }] }), strict, ui, owners).state, "merge");
+});
+
+test("promotions: only promote/ branches, approved first, drafts last", () => {
+  const rv = (who, state) => ({ author: { login: who }, state });
+  const list = [
+    { number: 5, title: "promote(api): dev → prod @ v-main_1_abc", headRefName: "promote/api-to-prod-v1", isDraft: false, author: { login: "app/bot" }, reviews: [] },
+    { number: 6, title: "⚠️ Merge after #3 · promote(gw): dev → prod @ v-main_2_def", headRefName: "promote/gw", isDraft: true, author: { login: "app/bot" }, reviews: [] },
+    { number: 7, title: "promote(a, b): dev → prod", headRefName: "promote/bundle-1", isDraft: false, author: { login: "app/bot" }, reviews: [rv("sam", "APPROVED")] },
+    { number: 8, title: "promote(c): dev → prod", headRefName: "promote/c", isDraft: false, author: { login: "app/bot" }, reviews: [rv("sam", "APPROVED"), rv("sam", "DISMISSED")] },
+    { number: 9, title: "fix: something", headRefName: "feature/x", isDraft: false, author: { login: "me" }, reviews: [] },
+  ];
+  const rows = promotionRows(list);
+  assert.deepEqual(rows.map((r) => [r.pr, r.state]), [[7, "approved"], [8, "none"], [5, "none"], [6, "draft"]]);
+  assert.deepEqual(rows[0].approvedBy, ["sam"]);
+  assert.equal(rows[0].what, "a, b");
+  assert.equal(promotionTitle("promote(x): staging → prod").what, "x  staging → prod");
+  assert.deepEqual(promotionTitle(list[1].title), { what: "gw", after: 3 });
+  assert.equal(promotionTitle(list[0].title).what, "api");
+  assert.ok(isPromotion("promote/x") && !isPromotion("feature/promote/x"));
 });

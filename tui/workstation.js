@@ -26,7 +26,7 @@ import { listAgents } from "./agents.js";
 import { listRuns, ROOTS } from "./runs.js";
 import { forYouByRun, reviewByRun } from "./board-model.js";
 import { tables } from "./lib/state.js";
-import { mergeVerdict } from "./lib/merge.js";
+import { mergeVerdict, promotions } from "./lib/merge.js";
 import { findLeads, boardRows, planSlots, holdLeads, prLists, prSections, MAX_SLOTS, needsYou, promptText, turnRunning, lastReply, ago } from "./workstation-model.js";
 import * as R from "./rex-moves.js";
 
@@ -230,6 +230,7 @@ function rowLines(r, ui, cols) {
 
 // One PR line: "#21539  CLI Docker image          cli-signing-brew".
 function prLine(x, cols) {
+  if (x.promo) return promoLine(x, cols);
   const num = `${x.kind === "ready" ? C.yellow : C.blue}${link(x.url, `#${x.pr}`)}${C.off}`;
   const v = x.verdict;
   // GitHub's verdict (tui/lib/merge.js): green when you can merge, else what it waits on.
@@ -242,6 +243,20 @@ function prLine(x, cols) {
   const left = `  ${num}  ${what}`;
   return `${left}${" ".repeat(Math.max(1, cols - vis(left) - vis(right) - 1))}${right}${C.off}`;
 }
+
+// One promotion line: "#123  api, worker            approved by sam". Approved is
+// green but never "you can merge": check who approved before you merge it.
+function promoLine(x, cols) {
+  const num = `${C.mauve}${link(x.url, `#${x.pr}`)}${C.off}`;
+  const right = x.state === "approved" ? `${C.green}approved by ${fit(x.approvedBy.join(", "), 24)}`
+    : x.state === "draft" ? `${C.dim}draft${x.after ? ` · after #${x.after}` : ""}` : `${C.peach}no approval yet`;
+  const room = cols - vis(num) - vis(right) - 6;
+  const left = `  ${num}  ${x.state === "draft" ? C.dim : C.text}${fit(x.what, Math.max(4, room))}${C.off}`;
+  return `${left}${" ".repeat(Math.max(1, cols - vis(left) - vis(right) - 1))}${right}${C.off}`;
+}
+
+// Open promotions across the runs' repos, each marked so prLine draws it as one.
+const promoList = (ui) => Object.values(ui.promos).flat().map((x) => ({ ...x, promo: true }));
 
 // A PR's GitHub page: its run's repository comes from the lead's or a worktree's origin remote.
 const prUrl = (ui, run, pr) => (ui.repos[run] && pr ? `https://github.com/${ui.repos[run]}/pull/${pr}` : null);
@@ -257,23 +272,27 @@ async function repoOf(dirs) {
 
 // What the board lists, in order, each selectable: the leads, then the PRs.
 function boardItems(ui) {
-  const prs = prSections(prLists(ui.rows), ui.verdicts);
+  const promos = promoList(ui);
+  const prs = prSections(prLists(ui.rows), ui.verdicts, new Set(promos.map((x) => x.pr)));
   for (const x of [...prs.mine, ...prs.blocked]) x.url ??= prUrl(ui, x.run, x.pr);
   return [
     ...ui.rows.map((r) => ({ key: `lead:${r.run}`, lead: r })),
     ...prs.mine.map((x) => ({ key: `pr:${x.pr}`, pr: x, head: "PRS YOU CAN MERGE", col: C.yellow })),
     ...prs.blocked.map((x) => ({ key: `pr:${x.pr}`, pr: x, head: "PRS BLOCKED", col: C.blue })),
+    ...promos.map((x) => ({ key: `promo:${x.pr}`, pr: x, head: "PENDING PROMOTIONS", col: C.mauve })),
   ];
 }
 
 // Collapsed: a strip a few columns wide with the counts. Cmd-Shift-B or c opens it again.
 function renderThin(ui, cols, rows) {
   ui.lineMap = [];
-  const prs = prSections(prLists(ui.rows), ui.verdicts);
+  const promos = promoList(ui);
+  const prs = prSections(prLists(ui.rows), ui.verdicts, new Set(promos.map((x) => x.pr)));
   const n = ui.rows.filter(needsYou).length;
   const out = ["", n ? `${C.peach}${C.bold} ⚑ ${n}` : `${C.green} ✓`, ""];
   if (prs.mine.length) out.push(`${C.yellow} ⇡ ${prs.mine.length}`);
   if (prs.blocked.length) out.push(`${C.blue} ◷ ${prs.blocked.length}`);
+  if (promos.length) out.push(`${C.mauve} ▲ ${promos.length}`);
   while (out.length < rows - 1) out.push("");
   out.push(`${C.dim} ⌘⇧B`);
   process.stdout.write("\x1b[H" + out.slice(0, rows).map((l) => fit(l, cols + 20) + "\x1b[K" + C.off).join("\n"));
@@ -328,6 +347,14 @@ function render(ui) {
 // Ask GitHub, in the background, whether each listed PR is yours to merge; redraw when an
 // answer changes. lib/merge.js caches, so this is cheap to call on every pass.
 function askGitHub(ui) {
+  for (const repo of new Set(Object.values(ui.repos).filter(Boolean))) {
+    promotions(repo).then((list) => {
+      if (JSON.stringify(list) === JSON.stringify(ui.promos[repo] ?? [])) return;
+      ui.promos[repo] = list;
+      log("promotions", repo, list.length);
+      render(ui);
+    }).catch((e) => log("promotions failed:", repo, e?.message ?? e));
+  }
   const prs = prLists(ui.rows);
   for (const x of [...prs.ready, ...prs.review]) {
     mergeVerdict(ui.repos[x.run], x.pr).then((v) => {
@@ -344,7 +371,7 @@ async function main() {
   if (!me) { console.error("workstation.js runs inside the workstation's board pane (REX_BLOCK is unset)."); process.exit(1); }
   mkdirSync(stateHome(), { recursive: true });
   writeFileSync(PIDFILE(), String(process.pid));
-  const ui = { rows: [], sel: 0, open: new Set(), ctx: {}, inSlots: new Set(), note: "", collapsed: !!load().collapsed, repos: {}, verdicts: {} };
+  const ui = { rows: [], sel: 0, open: new Set(), ctx: {}, inSlots: new Set(), note: "", collapsed: !!load().collapsed, repos: {}, verdicts: {}, promos: {} };
   let turn = 0; // Cmd-Shift-J rotates through the leads already in the column
   let busy = false, again = false;
 

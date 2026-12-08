@@ -188,9 +188,10 @@ export function prLists(rows = []) {
 // PR number. GitHub decides, not the run: a PR the run lists as waiting on review goes under
 // "mine" when no rule you can't bypass applies, and a PR it lists as ready goes under
 // "blocked" when one does. Merged and closed PRs drop off. Without a verdict (GitHub not
-// asked yet, or unreachable), the run's own list stands.
-export function prSections(prs = { ready: [], review: [] }, verdicts = {}) {
-  const mine = [], blocked = [], seen = new Set();
+// asked yet, or unreachable), the run's own list stands. PRs in `skip` (promotions, which
+// the board lists on their own) are left out.
+export function prSections(prs = { ready: [], review: [] }, verdicts = {}, skip = new Set()) {
+  const mine = [], blocked = [], seen = new Set(skip);
   for (const x of [...prs.ready, ...prs.review]) {
     if (seen.has(x.pr)) continue;
     seen.add(x.pr);

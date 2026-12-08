@@ -221,3 +221,10 @@ test("prSections: GitHub's verdict overrides the run's list; merged PRs drop off
   assert.deepEqual(s.blocked.map((x) => x.pr), ["2", "4"]);
   assert.equal(s.mine[1].kind, "ready");
 });
+
+test("prSections leaves out PRs listed elsewhere (promotions)", async () => {
+  const { prSections } = await import("../tui/workstation-model.js");
+  const prs = { ready: [{ pr: 1, run: "r" }], review: [{ pr: 2, run: "r" }] };
+  const s = prSections(prs, {}, new Set([1]));
+  assert.deepEqual([s.mine.map((x) => x.pr), s.blocked.map((x) => x.pr)], [[], [2]]);
+});

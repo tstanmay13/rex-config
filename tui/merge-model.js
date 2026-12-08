@@ -127,3 +127,34 @@ export function verdict(pr, rules, members = () => null, owners = null) {
   const pending = rollup.some((c) => checkState(c) === "pending") || rules.checks.some((c) => !seen.has(c.context));
   return pending ? { state: "checks", why: "checks running", detail: "you can merge once the checks finish" } : { state: "merge", why: "you can merge", detail: "no rule you can't bypass applies" };
 }
+
+// ---------- promotions ----------
+// A promotion is a bot-opened PR from a "promote/..." branch that moves service images to
+// the next environment. It is listed on its own, by approval, never as "you can merge": you
+// may hold the rights to merge one, but someone else should have approved it first.
+export const isPromotion = (head = "") => head.startsWith("promote/");
+
+// "⚠️ Merge after #12 · promote(a, b): dev → prod @ v-123" -> { what: "a, b", after: 12 }. The
+// usual target, dev → prod, goes unsaid so the services fit; any other is kept.
+export function promotionTitle(title = "") {
+  const after = /merge after #(\d+)/i.exec(title);
+  const body = title.replace(/^.*?·\s*(?=promote\()/i, "");
+  const m = /^promote\((.+?)\):\s*(.+?)(?:\s+@\s+\S+)?$/i.exec(body.trim());
+  const to = m && !/^dev\s*→\s*prod$/i.test(m[2]) ? `  ${m[2]}` : "";
+  return { what: m ? `${m[1]}${to}` : body.trim(), after: after ? Number(after[1]) : null };
+}
+
+// Open promotions from `gh pr list --json number,title,headRefName,isDraft,author,reviews,url`,
+// each { pr, what, url, after, approvedBy, state: "approved" | "none" | "draft" }: approved
+// first, then those still waiting for an approval, then drafts (waiting on another PR).
+export function promotionRows(list = []) {
+  const order = { approved: 0, none: 1, draft: 2 };
+  return list
+    .filter((p) => isPromotion(p.headRefName))
+    .map((p) => {
+      const approvedBy = approvers(p.reviews ?? [], p.author?.login ?? "");
+      const state = p.isDraft ? "draft" : approvedBy.length ? "approved" : "none";
+      return { pr: p.number, url: p.url ?? null, ...promotionTitle(p.title), approvedBy, state };
+    })
+    .sort((a, b) => order[a.state] - order[b.state] || b.pr - a.pr);
+}
