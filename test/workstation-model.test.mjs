@@ -208,3 +208,16 @@ test("a focused lead whose turn ended leaves, even while a background task keeps
   assert.equal(turnRunning("…\n❯ \n  ⏵⏵ auto mode on · 1 monitor · ← 7 agents\n\n"), false);
   assert.equal(turnRunning("✻ Thinking…\n❯ \n  ⏵⏵ auto mode on · esc to interrupt · ← 7 agents\n"), true);
 });
+
+test("prSections: GitHub's verdict overrides the run's list; merged PRs drop off", async () => {
+  const { prSections } = await import("../tui/workstation-model.js");
+  const prs = {
+    ready: [{ kind: "ready", pr: "1", run: "a" }, { kind: "ready", pr: "2", run: "a" }, { kind: "ready", pr: "5", run: "a" }],
+    review: [{ kind: "review", pr: "3", run: "b" }, { kind: "review", pr: "4", run: "b" }, { kind: "review", pr: "1", run: "a" }],
+  };
+  const v = { 2: { state: "blocked", why: "needs engineering review" }, 3: { state: "merge" }, 5: { state: "merged" } };
+  const s = prSections(prs, v);
+  assert.deepEqual(s.mine.map((x) => x.pr), ["1", "3"]);
+  assert.deepEqual(s.blocked.map((x) => x.pr), ["2", "4"]);
+  assert.equal(s.mine[1].kind, "ready");
+});

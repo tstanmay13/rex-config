@@ -183,3 +183,21 @@ export function prLists(rows = []) {
     review: rows.flatMap((r) => r.review.filter((x) => x.pr).map((x) => item(r, x, "review"))),
   };
 }
+
+// The board's PR sections, from prLists() and GitHub's verdicts (tui/lib/merge.js), keyed by
+// PR number. GitHub decides, not the run: a PR the run lists as waiting on review goes under
+// "mine" when no rule you can't bypass applies, and a PR it lists as ready goes under
+// "blocked" when one does. Merged and closed PRs drop off. Without a verdict (GitHub not
+// asked yet, or unreachable), the run's own list stands.
+export function prSections(prs = { ready: [], review: [] }, verdicts = {}) {
+  const mine = [], blocked = [], seen = new Set();
+  for (const x of [...prs.ready, ...prs.review]) {
+    if (seen.has(x.pr)) continue;
+    seen.add(x.pr);
+    const v = verdicts[x.pr] ?? null;
+    if (v && (v.state === "merged" || v.state === "closed")) continue;
+    const ok = v ? v.state !== "blocked" : x.kind === "ready";
+    (ok ? mine : blocked).push({ ...x, kind: ok ? "ready" : "review", verdict: v });
+  }
+  return { mine, blocked };
+}

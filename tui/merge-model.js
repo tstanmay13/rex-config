@@ -1,0 +1,129 @@
+// merge-model.js: can you merge this PR yourself? Pure functions over what GitHub reports: the
+// PR (files, reviews, checks), the base branch's rulesets, team members and CODEOWNERS. The
+// board uses the verdict instead of what a run's state.md says, because a lead may assume a
+// review is required when the rules don't require it. No I/O; tested in
+// test/merge-model.test.mjs.
+
+// A ruleset or CODEOWNERS path pattern as a RegExp over a repo path ("apps/ui/x.tsx").
+// A leading "/" anchors to the root; a pattern without a "/" before its end matches anywhere;
+// a trailing "/" means everything under that folder. "**" crosses folders, "*" doesn't.
+export function pathRe(pattern) {
+  let p = String(pattern).trim();
+  const anchored = p.startsWith("/") || p.slice(0, -1).includes("/");
+  p = p.replace(/^\//, "");
+  if (p.endsWith("/")) p += "**";
+  const body = p
+    .split(/(\*\*\/|\*\*|\*|\?)/)
+    .map((t) => (t === "**/" ? "(?:.*/)?" : t === "**" ? ".*" : t === "*" ? "[^/]*" : t === "?" ? "[^/]" : t.replace(/[.+^${}()|[\]\\]/g, "\\$&")))
+    .join("");
+  // A plain folder name ("docs" or "/apps/ui") also covers what is inside it.
+  return new RegExp(`^${anchored ? "" : "(?:.*/)?"}${body}(?:/.*)?$`);
+}
+
+// The rules that apply to merging into `base` (default branch name `main`), from ruleset
+// details (GET /repos/{r}/rulesets/{id}). A rule you can bypass doesn't bind you.
+export function branchRules(rulesets = [], base = "main", defaultBranch = "main") {
+  const ref = `refs/heads/${base}`;
+  const applies = (rs) => {
+    const inc = rs.conditions?.ref_name?.include ?? [], exc = rs.conditions?.ref_name?.exclude ?? [];
+    const hit = (list) => list.some((x) => x === "~ALL" || x === ref || (x === "~DEFAULT_BRANCH" && base === defaultBranch) || (x.includes("*") && pathRe(x.replace(/^refs\/heads\//, "/")).test(base)));
+    return hit(inc) && !hit(exc);
+  };
+  const out = { approvals: [], reviewers: [], codeOwners: [], checks: [] };
+  for (const rs of rulesets) {
+    if (rs.target !== "branch" || rs.enforcement !== "active" || !applies(rs)) continue;
+    if (rs.current_user_can_bypass && rs.current_user_can_bypass !== "never") continue;
+    for (const r of rs.rules ?? []) {
+      const p = r.parameters ?? {};
+      if (r.type === "pull_request") {
+        if (p.required_approving_review_count > 0) out.approvals.push({ ruleset: rs.name, n: p.required_approving_review_count });
+        if (p.require_code_owner_review) out.codeOwners.push({ ruleset: rs.name });
+        for (const rr of p.required_reviewers ?? []) {
+          out.reviewers.push({ ruleset: rs.name, patterns: rr.file_patterns ?? [], min: rr.minimum_approvals ?? 1, team: rr.reviewer?.id ?? null });
+        }
+      }
+      if (r.type === "required_status_checks") for (const c of p.required_status_checks ?? []) out.checks.push({ ruleset: rs.name, context: c.context });
+    }
+  }
+  return out;
+}
+
+// CODEOWNERS text -> [{ re, owners }], in file order (the last match wins).
+export function parseCodeowners(text = "") {
+  return text.split("\n")
+    .map((l) => l.replace(/#.*$/, "").trim())
+    .filter(Boolean)
+    .map((l) => { const [pat, ...owners] = l.split(/\s+/); return { re: pathRe(pat), owners: owners.map((o) => o.replace(/^@/, "")) }; });
+}
+export function ownersOf(rules, file) {
+  let hit = null;
+  for (const r of rules) if (r.re.test(file)) hit = r;
+  return hit?.owners ?? [];
+}
+
+// Each reviewer's latest approving-or-not review; returns the logins that approve now.
+export function approvers(reviews = [], author = "") {
+  const last = new Map();
+  for (const r of reviews) {
+    const who = r.author?.login;
+    if (!who || who === author || !["APPROVED", "CHANGES_REQUESTED", "DISMISSED"].includes(r.state)) continue;
+    last.set(who, r.state);
+  }
+  return [...last].filter(([, s]) => s === "APPROVED").map(([w]) => w);
+}
+
+const FAILED = new Set(["FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"]);
+const checkName = (c) => c.name ?? c.context ?? "";
+// "pass" | "fail" | "pending", from one statusCheckRollup entry.
+const checkState = (c) => {
+  const v = c.conclusion || c.state || "";
+  if (FAILED.has(v)) return "fail";
+  if (c.status && c.status !== "COMPLETED") return "pending";
+  if (v === "PENDING" || v === "EXPECTED" || v === "QUEUED" || v === "IN_PROGRESS" || !v) return "pending";
+  return "pass";
+};
+
+// The verdict on one PR. pr: gh pr view --json state,isDraft,mergeable,files,reviews,
+// statusCheckRollup,author. rules: branchRules(). members(team id or "org/slug") ->
+// { name, logins } or null (unknown). owners: parseCodeowners() rules or null.
+// Returns { state: "merged" | "closed" | "merge" | "checks" | "blocked", why, detail }: why is
+// short, for the board; detail names the rules, files and checks.
+//   merge: you can merge it now        checks: you can once the checks finish
+//   blocked: something you can't do yourself (why says what)
+export function verdict(pr, rules, members = () => null, owners = null) {
+  if (pr.state === "MERGED") return { state: "merged", why: "merged", detail: "" };
+  if (pr.state === "CLOSED") return { state: "closed", why: "closed", detail: "" };
+  const author = pr.author?.login ?? "";
+  const files = (pr.files ?? []).map((f) => f.path);
+  const ok = approvers(pr.reviews, author);
+  const block = [], detail = [];
+  const add = (short, long = short) => { block.push(short); detail.push(long); };
+  if (pr.isDraft) add("draft");
+  if (pr.mergeable === "CONFLICTING") add("conflicts");
+  for (const a of rules.approvals) if (ok.length < a.n) add(`needs ${a.n} approval${a.n > 1 ? "s" : ""}`, `needs ${a.n} approval${a.n > 1 ? "s" : ""} (${a.ruleset})`);
+  for (const r of rules.reviewers) {
+    const hit = files.filter((f) => r.patterns.some((p) => pathRe(p).test(f)));
+    if (!hit.length) continue;
+    const team = members(r.team);
+    const got = team ? ok.filter((w) => team.logins.includes(w)).length : 0;
+    const who = team?.name ?? "a required team";
+    if (got < r.min) add(`needs ${who} review`, `needs ${r.min} approval${r.min > 1 ? "s" : ""} from ${who} (${r.ruleset}) for ${hit.join(", ")}`);
+  }
+  if (rules.codeOwners.length && owners) {
+    const unmet = new Set();
+    for (const f of files) {
+      const own = ownersOf(owners, f);
+      if (!own.length) continue;
+      const okd = own.some((o) => (o.includes("/") ? (members(o)?.logins ?? []).some((w) => ok.includes(w)) : ok.includes(o)));
+      if (!okd) unmet.add(own.join(" "));
+    }
+    for (const o of unmet) add(`needs ${o}`, `needs code owner ${o}`);
+  }
+  const rollup = pr.statusCheckRollup ?? [];
+  const failed = [...new Set(rollup.filter((c) => checkState(c) === "fail").map(checkName))];
+  if (failed.length) add(`${failed.length} check${failed.length > 1 ? "s" : ""} failing`, `checks failing: ${failed.join(", ")}`);
+  if (block.length) return { state: "blocked", why: block.join(" · "), detail: detail.join("; ") };
+  const seen = new Set(rollup.map(checkName));
+  const pending = rollup.some((c) => checkState(c) === "pending") || rules.checks.some((c) => !seen.has(c.context));
+  return pending ? { state: "checks", why: "checks running", detail: "you can merge once the checks finish" } : { state: "merge", why: "you can merge", detail: "no rule you can't bypass applies" };
+}

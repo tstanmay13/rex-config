@@ -1,0 +1,67 @@
+// merge.js: asks GitHub whether you can merge a PR yourself (see ../merge-model.js for the
+// rules). Rulesets, CODEOWNERS and team members change rarely, so they are cached for 10
+// minutes; a PR's own state is cached for 45 seconds. Every call is gh, as you.
+
+import { exec } from "./host.js";
+import { branchRules, parseCodeowners, verdict } from "../merge-model.js";
+
+const REPO_TTL = 10 * 60_000, PR_TTL = 45_000;
+const cache = new Map(); // key -> { at, value, pending }
+
+async function cached(key, ttl, load) {
+  const c = cache.get(key);
+  if (c?.pending) return c.pending;
+  if (c && Date.now() - c.at < ttl) return c.value;
+  const pending = load().then(
+    (value) => { cache.set(key, { at: Date.now(), value }); return value; },
+    () => { cache.set(key, { at: Date.now(), value: c?.value ?? null }); return c?.value ?? null; },
+  );
+  cache.set(key, { ...(c ?? {}), pending });
+  return pending;
+}
+
+const gh = async (args) => {
+  const r = await exec("gh", args, { timeout: 30_000 });
+  if (r.code !== 0) throw new Error(r.stderr.trim() || `gh ${args.join(" ")} failed`);
+  return JSON.parse(r.stdout || "null");
+};
+
+// Everything about a repo that the verdict needs and that rarely changes.
+const repoInfo = (repo) => cached(`repo:${repo}`, REPO_TTL, async () => {
+  const meta = await gh(["api", `repos/${repo}`]);
+  const list = await gh(["api", `repos/${repo}/rulesets?includes_parents=true&per_page=100`]);
+  const rulesets = await Promise.all(list.map((r) => gh(["api", `repos/${repo}/rulesets/${r.id}`])));
+  let owners = null;
+  for (const path of [".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"]) {
+    const r = await exec("gh", ["api", `repos/${repo}/contents/${path}`, "-H", "Accept: application/vnd.github.raw"], { timeout: 30_000 });
+    if (r.code === 0) { owners = parseCodeowners(r.stdout); break; }
+  }
+  return { orgId: meta.owner?.id, org: meta.owner?.login, defaultBranch: meta.default_branch, rulesets, owners };
+});
+
+// A team by ruleset id or by "org/slug": { name, logins }.
+const team = (info, key) => cached(`team:${key}`, REPO_TTL, async () => {
+  const base = typeof key === "number" ? `organizations/${info.orgId}/team/${key}` : `orgs/${key.split("/")[0]}/teams/${key.split("/")[1]}`;
+  const [t, members] = await Promise.all([gh(["api", base]), gh(["api", `${base}/members?per_page=100`, "--paginate"])]);
+  return { name: t.slug, logins: members.map((m) => m.login) };
+});
+
+const FIELDS = "state,isDraft,mergeable,files,reviews,statusCheckRollup,author,baseRefName";
+
+// The verdict on PR `n` of `repo` ("owner/name"): { state, why } from merge-model's verdict(),
+// or null when GitHub can't be asked (offline, no gh auth): the board then keeps what the run
+// says.
+export async function mergeVerdict(repo, n) {
+  if (!repo || !n) return null;
+  return cached(`pr:${repo}#${n}`, PR_TTL, async () => {
+    const info = await repoInfo(repo);
+    if (!info) return null;
+    const pr = await gh(["pr", "view", String(n), "-R", repo, "--json", FIELDS]);
+    const rules = branchRules(info.rulesets, pr.baseRefName, info.defaultBranch);
+    // Load the teams the rules name before judging, so members() can answer synchronously.
+    const keys = [...rules.reviewers.map((r) => r.team).filter((t) => t != null)];
+    if (rules.codeOwners.length && info.owners) keys.push(...info.owners.flatMap((o) => o.owners.filter((x) => x.includes("/"))));
+    const teams = Object.fromEntries(await Promise.all([...new Set(keys)].map(async (k) => [k, await team(info, k)])));
+    return verdict(pr, rules, (k) => teams[k] ?? null, info.owners);
+  });
+}

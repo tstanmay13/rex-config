@@ -10,3 +10,8 @@
 - Rex leaves keyboard focus where you last clicked, so "pane has focus" stays true long after you've moved on. A slot rule that held a lead while focused kept a finished lead in the column indefinitely.
 - Rule: never treat a sticky UI state (focus, selection) as proof the user is still there. Give it a time limit counted from the last real change (the lead finishing), and keep only direct evidence (text in the prompt) as an indefinite hold.
 - Follow-up (same day): Claude's status record also stays "working" while a background monitor runs after the turn ended. "Still busy" must come from the turn itself (the footer's "esc to interrupt"), not the status record.
+
+## A run's word is not GitHub's rule (2026-12-08)
+- The board listed a PR as waiting on a code-owner review because the lead wrote that in state.md. The repo didn't enforce code owners and the only approval rule was one the user can bypass, so they could merge it themselves.
+- Rule: who may merge comes from GitHub (rulesets and `current_user_can_bypass`, path-scoped `required_reviewers`, reviews, checks), never from what an agent wrote. tui/lib/merge.js does this; state.md only says which PRs to look at.
+- rex-config is a public repo: keep work org names, PR numbers and ruleset names out of code, tests, lessons and commit messages.

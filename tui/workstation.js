@@ -26,7 +26,8 @@ import { listAgents } from "./agents.js";
 import { listRuns, ROOTS } from "./runs.js";
 import { forYouByRun, reviewByRun } from "./board-model.js";
 import { tables } from "./lib/state.js";
-import { findLeads, boardRows, planSlots, holdLeads, prLists, MAX_SLOTS, needsYou, promptText, turnRunning, lastReply, ago } from "./workstation-model.js";
+import { mergeVerdict } from "./lib/merge.js";
+import { findLeads, boardRows, planSlots, holdLeads, prLists, prSections, MAX_SLOTS, needsYou, promptText, turnRunning, lastReply, ago } from "./workstation-model.js";
 import * as R from "./rex-moves.js";
 
 const WS = process.env.REX_WORKSTATION_SESSION || "workstation";
@@ -194,7 +195,9 @@ function rowLines(r, ui, cols) {
   const here = ui.inSlots.has(r.block) ? `${C.mauve}▶ ` : "  ";
   // Punted: say so, and whether something is waiting behind it (it won't come in by itself).
   const behind = r.state === "perm" || r.state === "ask" ? "asking" : r.forYou.length ? `${r.forYou.length} for you` : "";
-  const right = r.punted ? `${C.dim}punted${behind ? ` · ${behind}` : ""}` : need && r.since ? `${col}${ago(r.since)}` : inReview ? `${C.blue}in review` : `${C.dim}${r.state === "turn" ? "done" : word}`;
+  // A PR the run calls "in review" that GitHub lets you merge says so (see prSections).
+  const mergeable = inReview && r.review.some((x) => ["merge", "checks"].includes(ui.verdicts?.[x.pr]?.state));
+  const right = r.punted ? `${C.dim}punted${behind ? ` · ${behind}` : ""}` : need && r.since ? `${col}${ago(r.since)}` : mergeable ? `${C.green}you can merge` : inReview ? `${C.blue}in review` : `${C.dim}${r.state === "turn" ? "done" : word}`;
   // Fit the plain name, not the coloured string: escape codes would count against the width.
   const lead = `${here}${col}${ic}${C.off} `;
   const name = `${lead}${r.punted ? C.dim : `${C.text}${C.bold}`}${fit(r.short, cols - vis(lead) - vis(right) - 3)}${C.off}`;
@@ -227,9 +230,12 @@ function rowLines(r, ui, cols) {
 // One PR line: "#21539  CLI Docker image          cli-signing-brew".
 function prLine(x, cols) {
   const num = `${x.kind === "ready" ? C.yellow : C.blue}${link(x.url, `#${x.pr}`)}${C.off}`;
+  const v = x.verdict;
+  // GitHub's verdict (tui/lib/merge.js): green when you can merge, else what it waits on.
+  const why = !v ? "" : v.state === "merge" ? `${C.green}you can merge` : v.state === "checks" ? `${C.yellow}checks running` : `${C.peach}${fit(v.why, 34)}`;
   const tag = x.notRequested ? `${C.peach}not requested ` : "";
-  // A narrow board keeps the PR's title and drops the lead's name.
-  const right = `${tag}${C.dim}${cols >= 70 ? x.short : ""}`;
+  // A narrow board keeps the PR's title and the verdict, and drops the lead's name.
+  const right = `${tag}${why}${C.dim}${cols >= 90 ? ` ${x.short}` : ""}`;
   const room = cols - vis(num) - vis(right) - 6;
   const what = `${C.text}${fit(x.what || x.unit, Math.max(4, room))}${C.off}`;
   const left = `  ${num}  ${what}`;
@@ -250,23 +256,23 @@ async function repoOf(dirs) {
 
 // What the board lists, in order, each selectable: the leads, then the PRs.
 function boardItems(ui) {
-  const prs = prLists(ui.rows);
-  for (const x of [...prs.ready, ...prs.review]) x.url ??= prUrl(ui, x.run, x.pr);
+  const prs = prSections(prLists(ui.rows), ui.verdicts);
+  for (const x of [...prs.mine, ...prs.blocked]) x.url ??= prUrl(ui, x.run, x.pr);
   return [
     ...ui.rows.map((r) => ({ key: `lead:${r.run}`, lead: r })),
-    ...prs.ready.map((x) => ({ key: `pr:${x.pr}`, pr: x, head: "PRS READY FOR YOU", col: C.yellow })),
-    ...prs.review.map((x) => ({ key: `pr:${x.pr}`, pr: x, head: "PRS IN REVIEW", col: C.blue })),
+    ...prs.mine.map((x) => ({ key: `pr:${x.pr}`, pr: x, head: "PRS YOU CAN MERGE", col: C.yellow })),
+    ...prs.blocked.map((x) => ({ key: `pr:${x.pr}`, pr: x, head: "PRS BLOCKED", col: C.blue })),
   ];
 }
 
 // Collapsed: a strip a few columns wide with the counts. Cmd-Shift-B or c opens it again.
 function renderThin(ui, cols, rows) {
   ui.lineMap = [];
-  const prs = prLists(ui.rows);
+  const prs = prSections(prLists(ui.rows), ui.verdicts);
   const n = ui.rows.filter(needsYou).length;
   const out = ["", n ? `${C.peach}${C.bold} ⚑ ${n}` : `${C.green} ✓`, ""];
-  if (prs.ready.length) out.push(`${C.yellow} ⇡ ${prs.ready.length}`);
-  if (prs.review.length) out.push(`${C.blue} ◷ ${prs.review.length}`);
+  if (prs.mine.length) out.push(`${C.yellow} ⇡ ${prs.mine.length}`);
+  if (prs.blocked.length) out.push(`${C.blue} ◷ ${prs.blocked.length}`);
   while (out.length < rows - 1) out.push("");
   out.push(`${C.dim} ⌘⇧B`);
   process.stdout.write("\x1b[H" + out.slice(0, rows).map((l) => fit(l, cols + 20) + "\x1b[K" + C.off).join("\n"));
@@ -318,13 +324,26 @@ function render(ui) {
   process.stdout.write("\x1b[H" + out.slice(0, rows).map((l) => l + "\x1b[K" + C.off).join("\n"));
 }
 
+// Ask GitHub, in the background, whether each listed PR is yours to merge; redraw when an
+// answer changes. lib/merge.js caches, so this is cheap to call on every pass.
+function askGitHub(ui) {
+  const prs = prLists(ui.rows);
+  for (const x of [...prs.ready, ...prs.review]) {
+    mergeVerdict(ui.repos[x.run], x.pr).then((v) => {
+      if (!v || JSON.stringify(v) === JSON.stringify(ui.verdicts[x.pr])) return;
+      ui.verdicts[x.pr] = v;
+      render(ui);
+    }).catch(() => {});
+  }
+}
+
 // ---------- main loop ----------
 async function main() {
   const me = process.env.REX_BLOCK;
   if (!me) { console.error("workstation.js runs inside the workstation's board pane (REX_BLOCK is unset)."); process.exit(1); }
   mkdirSync(stateHome(), { recursive: true });
   writeFileSync(PIDFILE(), String(process.pid));
-  const ui = { rows: [], sel: 0, open: new Set(), ctx: {}, inSlots: new Set(), note: "", collapsed: !!load().collapsed, repos: {} };
+  const ui = { rows: [], sel: 0, open: new Set(), ctx: {}, inSlots: new Set(), note: "", collapsed: !!load().collapsed, repos: {}, verdicts: {} };
   let turn = 0; // Cmd-Shift-J rotates through the leads already in the column
   let busy = false, again = false;
 
@@ -485,6 +504,7 @@ async function main() {
         ui.repos[r.run] = await repoOf([r.agent?.cwd, ...trees]);
       }
       await context(rows);
+      askGitHub(ui);
     } catch (e) {
       ui.note = String(e.message ?? e);
       log("pass failed:", e.stack ?? e);
