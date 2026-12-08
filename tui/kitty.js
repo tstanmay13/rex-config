@@ -83,22 +83,6 @@ export function extractFrames(gifPath) {
   return files.map((f) => join(framesDir, f));
 }
 
-// The GIF's frames cropped to `box` ({ x, y, w, h }: where the Pokémon is, across all frames),
-// so a placement shows the Pokémon and no empty margin. Cached beside the GIF, per box.
-export function extractCropped(gifPath, box) {
-  const dir = dirname(gifPath);
-  const framesDir = join(dir, `${basename(gifPath, ".gif")}-crop-${box.w}x${box.h}+${box.x}+${box.y}`);
-  const list = () => readdirSync(framesDir).filter((f) => f.endsWith(".png")).sort().map((f) => join(framesDir, f));
-  if (existsSync(framesDir) && list().length) return list();
-  mkdirSync(framesDir, { recursive: true });
-  try {
-    execFileSync(MAGICK, [gifPath, "-coalesce", "-crop", `${box.w}x${box.h}+${box.x}+${box.y}`, "+repage", join(framesDir, "frame-%02d.png")], { timeout: 30000 });
-  } catch {
-    return [];
-  }
-  return list();
-}
-
 // --- Frame timing from GIF ---
 
 export function getFrameDelays(gifPath) {
@@ -137,7 +121,7 @@ export function kittyTransmit(pngPath, id) {
 // Show image `id` as placement `pid` with its top-left at row, col. C=1 keeps the cursor
 // where it is, so a placement near the bottom can't scroll the pane. `size` ({ cols, rows })
 // scales it to that many cells; without it the image shows at its own pixel size.
-// `z` stacks placements: a higher z draws on top (the yard uses the row, for depth). `off` is a
+// `z` stacks placements: a higher z draws on top . `off` is a
 // pixel offset inside the top-left cell ({ x, y }), for movement smoother than whole cells.
 // Placing the same image with the same pid again moves that placement.
 export function kittyPlace(id, pid, row, col, size = null, z = 0, off = null) {

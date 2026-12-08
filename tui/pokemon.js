@@ -2,7 +2,6 @@
 // Pokemon agents TUI strip for Rex: draws each Claude agent as a walking
 // PMDCollab sprite in a short bottom split. Kitty graphics when available,
 // half-block fallback when --ansi is passed or the kitty query fails.
-// The workstation has its own version, tui/yard.js.
 //
 // Usage: node tui/pokemon.js [--session LABEL] [--ansi]
 
@@ -14,12 +13,14 @@ import {
   queryKitty, extractFrames, getFrameDelays,
   kittyTransmit, kittyPlace, kittyUnplace, kittyFreeAll,
 } from "./kitty.js";
-import { rescale } from "./yard-model.js";
 import { imageCache } from "./lib/mon.js";
 import { loadSprite } from "./lib/sprites.js";
 import { exec, appHome } from "./lib/host.js";
 import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
+
+// Keep a position at the same fraction of the width when the pane is resized.
+const rescale = (x, from, to) => (!from || from === to ? x : Math.round((x / from) * to));
 
 // --- Constants ---
 const SLOT = 20;        // columns per Pokemon slot

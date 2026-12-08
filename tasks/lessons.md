@@ -15,3 +15,7 @@
 - The board listed a PR as waiting on a code-owner review because the lead wrote that in state.md. The repo didn't enforce code owners and the only approval rule was one the user can bypass, so they could merge it themselves.
 - Rule: who may merge comes from GitHub (rulesets and `current_user_can_bypass`, path-scoped `required_reviewers`, reviews, checks), never from what an agent wrote. tui/lib/merge.js does this; state.md only says which PRs to look at.
 - rex-config is a public repo: keep work org names, PR numbers and ruleset names out of code, tests, lessons and commit messages.
+
+## Don't drop an approved task when another lands (2026-12-08)
+- I paused the yard replacement for an urgent board bug and then didn't go back to it until the user asked "what happened to that?".
+- Rule: when an interruption pauses approved work, say in the report that it's paused and resume it right after, unless told otherwise.

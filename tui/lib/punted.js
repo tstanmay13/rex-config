@@ -1,6 +1,6 @@
 // punted.js: runs you've punted (lowered in priority) from the board. A punted lead stays on the
 // board, but never comes into the slot column by itself and doesn't count as needing you.
-// Stored as a list of run names in punted.json, so the board, yard and placeholder agree.
+// Stored as a list of run names in punted.json, so the board, pulse and placeholder agree.
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { stateHome } from "./host.js";

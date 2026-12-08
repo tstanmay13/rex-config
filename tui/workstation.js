@@ -39,8 +39,9 @@ const PIDFILE = () => join(stateHome(), "workstation.pid");
 const LOG = () => join(stateHome(), "workstation.log");
 const POLL_MS = 10_000;
 const IDLE_LABEL = "slot-idle";
-const YARD_LABEL = "yard"; // the Pokémon yard (tui/yard.js), under the board
-const YARD_SHARE = 0.55; // of the board column's height
+const PULSE_LABEL = "pulse"; // what is going on (tui/pulse.js), under the board
+const OLD_YARD_LABEL = "yard"; // the Pokémon yard pulse replaced: closed if still open
+const PULSE_SHARE = 0.55; // of the board column's height
 const DAILY = process.env.REX_DAILY_SESSION || "giga-orch";
 const DAILY_WINDOW = process.env.REX_DAILY_WINDOW || "daily";
 const DAILY_LABEL = "daily";
@@ -79,8 +80,8 @@ async function labelsIn(session, windowId) {
   for (const b of r.blocks ?? []) if (b.window_id === windowId && b.placement === "placed") out[b.block_id] = b.label;
   return out;
 }
-const yardPane = { block: { flavor: "com.superlogical.terminal.shell", label: YARD_LABEL,
-  options: { command: ["/bin/sh", "-c", 'until "$0" "$1"; do sleep 2; done', NODE, `${REPO}/tui/yard.js`], cwd: REPO } } };
+const pulsePane = { block: { flavor: "com.superlogical.terminal.shell", label: PULSE_LABEL,
+  options: { command: ["/bin/sh", "-c", 'until "$0" "$1"; do sleep 2; done', NODE, `${REPO}/tui/pulse.js`], cwd: REPO } } };
 // The placeholder restarts itself if its process dies, like the board, so its pane never closes.
 const idlePane = { block: { flavor: "com.superlogical.terminal.shell", label: IDLE_LABEL,
   options: { command: ["/bin/sh", "-c", 'until "$0" "$1"; do sleep 2; done', NODE, `${REPO}/tui/slot-idle.js`], cwd: REPO } } };
@@ -388,7 +389,7 @@ async function main() {
       for (const x of s.slots) if (!labels[x.block]) log("slot lead left by other means", x.block);
       s.slots = s.slots.filter((x) => labels[x.block]);
       if (!s.noDaily && !Object.values(labels).includes(DAILY_LABEL)) {
-        const slotBlock = Object.keys(labels).find((b) => b !== me && labels[b] !== YARD_LABEL);
+        const slotBlock = Object.keys(labels).find((b) => b !== me && ![PULSE_LABEL, OLD_YARD_LABEL].includes(labels[b]));
         if (slotBlock) {
           try { await pinDaily(ws, s, slotBlock, me); } catch (e) { ui.note = `daily: ${e.message}`; log("pin daily failed", e.message); }
           Object.assign(labels, await labelsIn(ws, win.window_id));
@@ -406,15 +407,22 @@ async function main() {
         } catch (e) { log("placeholder restore failed", e.message); }
       }
 
-      // The yard sits under the board, in the same column. It restarts itself like the board.
-      if (!s.noYard && !Object.values(labels).includes(YARD_LABEL)) {
+      // Pulse sits under the board, in the same column. It restarts itself like the board. It
+      // replaced the Pokémon yard: a yard pane still open from before is closed.
+      for (const [b, l] of Object.entries(labels)) {
+        if (l !== OLD_YARD_LABEL) continue;
+        await exec("rex", ["block", "close", "-s", ws, b]).catch(() => {});
+        delete labels[b];
+        log("old yard closed", b);
+      }
+      if (!s.noYard && !Object.values(labels).includes(PULSE_LABEL)) {
         try {
-          await R.api("session.new_split", { anchor_id: me, direction: "vertical", side: "after", ratio: 1 - YARD_SHARE, focus: false, layout: yardPane }, ws);
+          await R.api("session.new_split", { anchor_id: me, direction: "vertical", side: "after", ratio: 1 - PULSE_SHARE, focus: false, layout: pulsePane }, ws);
           Object.assign(labels, await labelsIn(ws, win.window_id));
-          const yard = Object.keys(labels).find((b) => labels[b] === YARD_LABEL);
-          if (yard) await R.api("session.resize_pane", { before_block_id: me, after_block_id: yard, direction: "vertical", ratio: 1 - YARD_SHARE }, ws).catch(() => {});
-          log("yard opened", yard);
-        } catch (e) { log("yard failed", e.message); }
+          const pulse = Object.keys(labels).find((b) => labels[b] === PULSE_LABEL);
+          if (pulse) await R.api("session.resize_pane", { before_block_id: me, after_block_id: pulse, direction: "vertical", ratio: 1 - PULSE_SHARE }, ws).catch(() => {});
+          log("pulse opened", pulse);
+        } catch (e) { log("pulse failed", e.message); }
       }
 
       const rows = rows0;
@@ -432,7 +440,7 @@ async function main() {
             const total = cols / (1 - (s.boardRatio ?? LEFT));
             s.collapsed = !s.collapsed;
             s.boardRatio = s.collapsed ? Math.min(0.97, 1 - THIN / total) : LEFT;
-            const left = Object.keys(labels).find((b) => b !== me && labels[b] !== YARD_LABEL);
+            const left = Object.keys(labels).find((b) => b !== me && ![PULSE_LABEL, OLD_YARD_LABEL].includes(labels[b]));
             if (left) await R.api("session.resize_pane", { before_block_id: left, after_block_id: me, direction: "horizontal", ratio: s.boardRatio }, ws);
             if (!s.collapsed) await R.api("session.focus_block", { block_id: me }, ws).catch(() => {});
             ui.collapsed = s.collapsed;
