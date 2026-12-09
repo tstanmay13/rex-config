@@ -86,3 +86,16 @@ export async function sendHome(block, origin, hostSession) {
   await api("session.transfer_window", { window_id: win, to_session_id: home.session_id, ...(before ? { before_window_id: before } : {}) }, hostSession);
   return { window: win, stayed: false };
 }
+
+// A new session named `label` for a lead whose home session is gone (Rex closes a session when
+// its last window leaves). It starts with a throwaway pane, closed once the lead's window is in.
+// Returns the new session's id.
+export async function newHome(label, windowId, fromSession) {
+  const r = await exec("rex", ["session", "new", label, "--json", "--window", "placeholder", "--shell=none", "--", "sleep", "60"]);
+  if (r.code !== 0) throw new Error(r.stderr.trim() || "rex session new failed");
+  const made = JSON.parse(r.stdout);
+  const id = made.session_id;
+  await api("session.transfer_window", { window_id: windowId, to_session_id: id, focus: false }, fromSession);
+  for (const b of made.initial_windows?.[0]?.block_ids ?? []) await exec("rex", ["block", "close", "-s", id, b]);
+  return id;
+}

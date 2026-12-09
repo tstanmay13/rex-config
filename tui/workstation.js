@@ -419,7 +419,21 @@ async function main() {
         const bs = R.windowBlocks(w);
         const lead = bs.find((b) => homeOf(b));
         try {
-          if (lead && bs.length === 1) { await R.api("session.transfer_window", { window_id: w.window_id, to_session_id: homeOf(lead), focus: false }, ws); log("stray lead sent home", lead); }
+          if (lead && bs.length === 1) {
+            const row = rows0.find((r) => r.block === lead);
+            const all = await R.sessions();
+            if (!all.length) throw new Error("couldn't list sessions"); // never take a failed read for "gone"
+            const live = all.some((x) => x.session_id === row.session_id);
+            if (live) { await R.api("session.transfer_window", { window_id: w.window_id, to_session_id: row.session_id, focus: false }, ws); log("stray lead sent home", lead); }
+            else {
+              // Its run session closed when the lead (its last window) moved out: make a new one
+              // with the run's name, and record it in state.md so the next move finds it.
+              const id = await R.newHome(row.short, w.window_id, ws);
+              const run = runs.find((x) => x.run === row.run);
+              if (run?.path) writeFileSync(run.path, readFileSync(run.path, "utf8").replace(row.session_id, id));
+              log("stray lead's session was gone; made", id, "for", row.run);
+            }
+          }
           else if (!lead) for (const b of bs) if (allLabels[b] === "move-temp") { await exec("rex", ["block", "close", "-s", ws, b]); log("stray temp pane closed", b); }
         } catch (e) { log("stray cleanup failed", e.message); }
       }
