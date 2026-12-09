@@ -1,10 +1,9 @@
 # rex-config
 
-This repo is a config for [Rex](https://www.superlogical.com/rex), the terminal and multiplexer built on libghostty, set up as a workspace for running many coding agents at once. It ports my [Herdr app setup](https://github.com/tstanmay13/herdr-config) to Rex. That setup has four parts:
+This repo is a config for [Rex](https://www.superlogical.com/rex), the terminal and multiplexer built on libghostty, set up as a workspace for running many coding agents at once. It ports my [Herdr app setup](https://github.com/tstanmay13/herdr-config) to Rex. That setup has three parts:
 - task worktrees opened with one key
 - an orchestrate job board
 - notifications when an agent needs you or is ready
-- a strip of walking Pokémon, one per agent
 
 Rex has no plugin system or custom panels. So the parts that were Herdr UI mods are now terminal programs that run in Rex splits, plus Rex Lua actions that prompt you in the command palette.
 
@@ -15,12 +14,11 @@ git clone https://github.com/tstanmay13/rex-config ~/rex-config
 ~/rex-config/install.sh
 ```
 
-`install.sh` is safe to run again. It does five things:
+`install.sh` is safe to run again. It does four things:
 1. Installs Rex if it is missing (`brew install --cask rex-app`).
 2. Links `~/.config/rex` to `rex/`. Any existing config is moved to a backup first.
 3. Runs `rex skill setup` so Claude Code and Codex know how to drive Rex.
 4. Starts a launchd agent for the notifier.
-5. Imports Pokémon sprites and XP from Herdr, if Herdr data is present.
 
 Then, in Rex, open the palette with **Cmd-Shift-P** and run **Apply Ghostty Look**. It imports Ghostty's Catppuccin Mocha theme file (Rex has none built in) and sets size 14, a block cursor with the blaze shader, Option as Alt, and sounds off. Rex 1.0.1 has no settings for Ghostty's copy-on-select, padding, unfocused-split dimming or mouse hiding. If the import does nothing, use Settings > Themes > Import and pick `/Applications/Ghostty.app/Contents/Resources/ghostty/themes/Catppuccin Mocha`.
 
@@ -30,7 +28,6 @@ Requirements:
 - macOS 15 or later
 - Node 20 or later
 - `git`, and `gh` for PR state
-- ImageMagick, optional, for Pokémon sprites
 
 ## Concepts
 
@@ -69,7 +66,6 @@ The "for you" and "to approve" labels attach to the session whose name matches t
 | Cmd-Shift-T | The same, as a worker tab in this session |
 | Cmd-Alt-K | Clean up worktrees: merged and clean ones start ticked, their panes close, and nothing is removed with `--force` |
 | Cmd-Alt-O | Toggle the job board column |
-| Cmd-Alt-P | Toggle the Pokémon strip |
 | Cmd-] / Cmd-[ | Next or previous agent, across sessions |
 | Cmd-Shift-F | For You: every orchestrate item waiting on you, across runs. Choose one to jump to its orchestrator |
 | Cmd-. | Rex's Activity sidebar. Group it by priority to see blocked agents and orchestrators first |
@@ -125,12 +121,6 @@ A lead you send home stays home until what it waits on changes: a new question, 
 
 Positions are kept in `~/.local/state/rex-config/workstation.json`, and every move is logged to `workstation.log` beside it. Before closing the workstation session, run `node tui/workstation.js --home-all` to send daily and the slot lead home; closing the session would end them. `--pin` pins daily again.
 
-## Pokémon
-
-The strip (`tui/pokemon.js`) gives each Claude agent in Rex a Pokémon. Its sprite walks while the agent works, stands with `!` when the agent needs you, and sleeps when the agent is idle. Pokémon gain XP from merged orchestrate units and evolve at Lv 16 and 32. The strip draws with the kitty graphics protocol, which Rex supports. On other terminals use `--ansi` for half-block art. Click a Pokémon to focus its pane. Cmd-Alt-P toggles it in the current tab.
-
-No art ships with this repo. On first use, sprites are downloaded from [PMDCollab SpriteCollab](https://github.com/PMDCollab/SpriteCollab) and cut into frames with ImageMagick. Pokémon is © Nintendo, Creatures and GAME FREAK, and each sprite belongs to the artist credited by SpriteCollab.
-
 ## Per-repo settings
 
 The worktree commands read git config from the `rex.`, `herdr.` and `cmux.` namespaces, in that order:
@@ -147,7 +137,7 @@ git config rex.worktreeBase origin/main  # default: the remote's HEAD
 | --- | --- |
 | `rex/` | `init.lua` and its modules (`keys`, `agents`, `worktree`, `layout`, `look`). This folder is `~/.config/rex`. |
 | `bin/` | `task-worktree` and `worktree-prune`, the git work behind the actions. |
-| `tui/` | The job board, notifier and Pokémon strip. `tui/lib/` holds parsing copied unchanged from herdr-config's mods, with `host.js` standing in for the Herdr mod API. |
+| `tui/` | The job board, workstation board, pulse and notifier. `tui/lib/` holds parsing copied unchanged from herdr-config's mods, with `host.js` standing in for the Herdr mod API. |
 | `launchd/` | The notifier's launch agent template. |
 | `docs/rex-notes.md` | The Rex facts this relies on, checked against Rex 1.0.1. |
 
@@ -156,7 +146,6 @@ git config rex.worktreeBase origin/main  # default: the remote's HEAD
 - **Herdr's sidebar can't be rebuilt.** Rex's sidebar cannot be extended. Rex's sidebar and Activity view replace it, with orchestrator pills reported as status records (see above).
 - **Pills are written from outside the pane.** The notifier writes the pill straight to the orchestrator's tty. The write is one short invisible sequence, sent only when the count changes. In rare cases it could land in the middle of a screen update from Claude Code, and garble one frame.
 - **Herdr swapped panes; Rex moves them.** Cmd-Alt-Shift-arrows moves the focused pane.
-- **Pokémon picks** made in Herdr are keyed by Herdr pane ids, so they are not imported. Box XP and evolutions are.
 - **Rex is closed-source beta software.** Action names may change. `rex keymap` reports bindings whose action no longer exists.
 
 ## License

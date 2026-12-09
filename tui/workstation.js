@@ -40,7 +40,7 @@ const LOG = () => join(stateHome(), "workstation.log");
 const POLL_MS = 10_000;
 const IDLE_LABEL = "slot-idle";
 const PULSE_LABEL = "pulse"; // what is going on (tui/pulse.js), under the board
-const OLD_YARD_LABEL = "yard"; // the Pokémon yard pulse replaced: closed if still open
+const OLD_YARD_LABEL = "yard"; // the old pane pulse replaced: closed if still open
 const PULSE_SHARE = 0.55; // of the board column's height
 const DAILY = process.env.REX_DAILY_SESSION || "giga-orch";
 const DAILY_WINDOW = process.env.REX_DAILY_WINDOW || "daily";
@@ -445,7 +445,7 @@ async function main() {
       }
 
       // Pulse sits under the board, in the same column. It restarts itself like the board. It
-      // replaced the Pokémon yard: a yard pane still open from before is closed.
+      // replaced the old yard pane: a yard pane still open from before is closed.
       for (const [b, l] of Object.entries(labels)) {
         if (l !== OLD_YARD_LABEL) continue;
         await exec("rex", ["block", "close", "-s", ws, b]).catch(() => {});

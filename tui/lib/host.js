@@ -9,7 +9,7 @@ import { readFile } from "node:fs/promises";
 
 export const home = () => homedir();
 
-// Where data lives: sprites, box XP, seen items. Overridable for tests.
+// Where data lives. Overridable for tests.
 export const appHome = () =>
   process.env.REX_CONFIG_DATA ?? join(process.env.XDG_DATA_HOME ?? join(homedir(), ".local/share"), "rex-config");
 
@@ -29,7 +29,7 @@ export const exec = (cmd, args = [], opts = {}) =>
   });
 
 // Shared state: one JSON file, read fresh on every call so the board, the notifier and the
-// Pokémon strip (separate processes) see each other's writes. Writes go through a rename.
+// pulse (separate processes) see each other's writes. Writes go through a rename.
 const sharedPath = () => join(appHome(), "shared.json");
 const readAll = () => {
   try { return JSON.parse(readFileSync(sharedPath(), "utf8")); } catch { return {}; }

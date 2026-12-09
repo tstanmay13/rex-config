@@ -7,13 +7,10 @@
 //   verifier  a session whose name says verifier
 //   lead      the orchestrator: the first agent tab of a space whose other agents are the run's
 // Fallback for agents with other titles: their worktree is a unit's or a worker's.
-// Levels: lead 5 + 2 per merged unit in the run, worker 5 + 3 per merged unit it owns,
-// verifier 5 + 1 per two verification reports in the run. Pokémon evolve at Lv 16 and 32.
 // Mods cannot import across folders, so the table parsing is a trimmed copy of job-panel's.
 import { exec, home, readTextFile } from "./host.js";
 
 const ROOTS = () => [`${home()}/.config/agent-orchestrate/runs`, `${home()}/.claude/orchestrate/runs`];
-const PARTY_MS = 15 * 60 * 1000; // a run that closed this recently is still celebrating
 
 async function sh(script, arg) {
   try {
@@ -181,7 +178,7 @@ function placeOf(a, cwd, runs) {
 }
 
 // address -> { run, role, label, level, merged, ready: [{ pr, tag }], needs, party, summary, cwd }
-export function mapAgents(list, cwdOf, runs, now = Date.now()) {
+export function mapAgents(list, cwdOf, runs) {
   const placed = {};
   for (const a of list) { const p = placeOf(a, cwdOf(a), runs); if (p) placed[a.address] = p; }
   // A space's run: the one most of its placed agents belong to. Its lead: the agent in the
@@ -209,8 +206,6 @@ export function mapAgents(list, cwdOf, runs, now = Date.now()) {
     const units = role === "lead" ? run.units : own;
     const merged = units.filter((u) => u.word === "merged").length;
     const ready = units.filter((u) => u.ready && u.pr).map((u) => ({ pr: u.pr, tag: u.tag }));
-    // Verifiers share the run's review count, so a review is worth less than a merge.
-    const level = Math.min(100, role === "verifier" ? 5 + Math.floor(run.verifications / 2) : 5 + (role === "lead" ? 2 : 3) * merged);
     const needs = role === "lead"
       ? Boolean(run.ask) || run.units.some((u) => u.word === "needs-you") || run.workers.some((w) => w.word === "needs-you")
       : own.some((u) => u.word === "needs-you") || worker?.word === "needs-you";
@@ -224,43 +219,9 @@ export function mapAgents(list, cwdOf, runs, now = Date.now()) {
       open && role !== "verifier" && `${open} open`,
     ].filter(Boolean).join(" · ");
     out[a.address] = {
-      run: run.name, role, label, level, merged: role === "verifier" ? run.verifications : merged, ready, needs,
-      party: run.closed && now - run.mtime < PARTY_MS, summary, cwd: cwdOf(a),
-      // The session name the box remembers it by: a worker's or verifier's own name, or the
-      // lead's title. Generic titles ("Claude Code") are not names.
-      session: (p.by === "title" || role === "lead") && a.title && !/^claude code$/i.test(a.title.trim()) ? a.title.trim() : null,
+      run: run.name, role, label, merged: role === "verifier" ? run.verifications : merged, ready, needs,
+      summary, cwd: cwdOf(a),
     };
   }
   return out;
-}
-
-// ---- evolution --------------------------------------------------------------------
-
-const CHAINS = [
-  [1, 2, 3], [4, 5, 6], [7, 8, 9], [10, 11, 12], [13, 14, 15], [16, 17, 18], [19, 20], [21, 22], [23, 24],
-  [25, 26], [27, 28], [29, 30, 31], [32, 33, 34], [35, 36], [37, 38], [39, 40], [41, 42], [43, 44, 45],
-  [46, 47], [48, 49], [50, 51], [52, 53], [54, 55], [56, 57], [58, 59], [60, 61, 62], [63, 64, 65],
-  [66, 67, 68], [69, 70, 71], [72, 73], [74, 75, 76], [77, 78], [79, 80], [81, 82], [83], [84, 85], [86, 87],
-  [88, 89], [90, 91], [92, 93, 94], [95], [96, 97], [98, 99], [100, 101], [102, 103], [104, 105], [106],
-  [107], [108], [109, 110], [111, 112], [113], [114], [115], [116, 117], [118, 119], [120, 121], [122], [123],
-  [124], [125], [126], [127], [128], [129, 130], [131], [132], [133, 134], [133, 135], [133, 136], [137],
-  [138, 139], [140, 141], [142], [143], [144], [145], [146], [147, 148, 149], [150], [151],
-];
-// First forms: what a new agent hatches as. Eevee appears once; its three lines differ only later.
-export const BASES = [...new Set(CHAINS.map((c) => c[0]))];
-export const EVOLVE_AT = [16, 32];
-
-// The form a pick reaches at a level. Never goes back below the pick itself; Eevee's branch
-// is chosen by seed so it stays the same for one agent.
-// The line a Pokémon belongs to: its first form (Eevee's branches all belong to 133).
-export function lineOf(id) {
-  return CHAINS.find((c) => c.includes(id))?.[0] ?? id;
-}
-
-export function evolve(pick, level, seed) {
-  const all = CHAINS.filter((c) => c.includes(pick));
-  if (!all.length) return pick;
-  const chain = pick === 133 ? all[seed % all.length] : all[0];
-  const want = EVOLVE_AT.filter((l) => level >= l).length;
-  return chain[Math.max(chain.indexOf(pick), Math.min(want, chain.length - 1))];
 }

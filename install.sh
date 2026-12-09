@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install rex-config: Rex, this config, Rex's agent skill, the notifier, and the Pokémon data.
+# Install rex-config: Rex, this config, Rex's agent skill and the notifier.
 # Safe to run again. Leaves any other terminal setup (Ghostty, Herdr, cmux) alone.
 set -euo pipefail
 REPO="$(cd "$(dirname "$0")" && pwd)"
@@ -10,8 +10,7 @@ if ! command -v rex >/dev/null 2>&1; then
   command -v brew >/dev/null || { echo "Homebrew is needed: https://brew.sh"; exit 1; }
   brew install --cask rex-app
 fi
-command -v node >/dev/null || { echo "Node 20+ is needed for the job board and Pokémon strip (brew install node)"; exit 1; }
-command -v magick >/dev/null || command -v convert >/dev/null || echo "   (optional) brew install imagemagick for Pokémon sprites"
+command -v node >/dev/null || { echo "Node 20+ is needed for the job board and the workstation (brew install node)"; exit 1; }
 
 say "Config: ~/.config/rex -> $REPO/rex"
 CFG="${XDG_CONFIG_HOME:-$HOME/.config}/rex"
@@ -44,13 +43,10 @@ sed -e "s#__NODE__#$(command -v node)#g" -e "s#__REPO__#$REPO#g" -e "s#__HOME__#
 launchctl bootout "gui/$(id -u)/com.rexconfig.notifier" 2>/dev/null || true
 launchctl bootstrap "gui/$(id -u)" "$PLIST"
 
-say "Pokémon: import sprites and box XP from Herdr, if present"
-node "$REPO/tui/pokemon-migrate.js" || echo "   nothing to import"
-
 cat <<EOF
 
 Done. In Rex:
   1. Cmd-Shift-P -> "Apply Herdr Look" (theme, font, cursor, quiet notifications)
-  2. Cmd-Alt-P toggles the Pokémon strip, Cmd-Alt-O the job board, Cmd-N starts a task.
+  2. Cmd-Alt-O toggles the job board, Cmd-N starts a task.
 Check everything with: $REPO/verify.sh
 EOF

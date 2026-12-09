@@ -17,6 +17,6 @@ REX_CONFIG_REPO = os.getenv("REX_CONFIG_REPO") or repo_root()
 require("agents")   -- agent navigation (Cmd-[ / Cmd-]) and session select (Ctrl-1..9)
 require("keys")     -- the Herdr app key map
 require("worktree") -- Cmd-N / Cmd-Shift-T task worktrees, Cmd-Alt-K prune
-require("layout")   -- the "tanmay" layout: Pokémon strip and job board splits
+require("layout")   -- layout actions: the job board column
 require("look")     -- "Apply Herdr Look": theme, font, cursor, notifications
 require("workstation") -- the workstation: reply slot + orchestrator board (Cmd-Shift-H)

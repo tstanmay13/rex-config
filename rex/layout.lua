@@ -1,8 +1,6 @@
--- Herdr's "tanmay" layout, approximated with Rex splits in the current tab:
---   Cmd-Alt-O  toggle the job board column on the right (Herdr's hidden "ops" column)
---   Cmd-Alt-P  toggle the Pokémon strip along the bottom
---   "Herdr Layout" in the palette adds both.
--- Rex's own sidebar (Cmd-B) and its Activity view stand in for Herdr's spaces/agents sidebar.
+-- Layout actions for the current tab:
+--   Cmd-Alt-O  toggle the job board column on the right
+-- Rex's own sidebar (Cmd-B) and its Activity view list the spaces and agents.
 
 local TERMINAL = "com.superlogical.terminal"
 local NODE = os.getenv("REX_CONFIG_NODE") or "node"
@@ -62,28 +60,13 @@ local function toggle(ctx, spec)
 end
 
 local JOBS = { label = "jobs", script = "job-board.js", direction = "horizontal", ratio = 0.72 }
-local POKEMON = { label = "pokemon", script = "pokemon.js", direction = "vertical", ratio = 0.86 }
 
 rex.action{ name = "jobs_toggle", title = "Toggle Job Board", category = "Layout",
   description = "Show or hide the orchestrate job board column in this tab.",
   run = function(ctx) return toggle(ctx, JOBS) end }
-rex.action{ name = "pokemon_toggle", title = "Toggle Pokémon Strip", category = "Layout",
-  description = "Show or hide the Pokémon agents strip along the bottom of this tab.",
-  run = function(ctx) return toggle(ctx, POKEMON) end }
-rex.action{ name = "herdr_layout", title = "Herdr Layout", category = "Layout",
-  description = "Add the Pokémon strip and the job board to this tab.",
-  run = function(ctx)
-    local w = active_window(ctx)
-    if w and not find_label(ctx, w.window_id, POKEMON.label) then toggle(ctx, POKEMON) end
-    w = active_window(ctx)
-    if w and not find_label(ctx, w.window_id, JOBS.label) then toggle(ctx, JOBS) end
-    return true
-  end }
-
 rex.bind("cmd+alt+o", "jobs_toggle")
-rex.bind("cmd+alt+p", "pokemon_toggle")
 
--- "For You…": every orchestrate item waiting on you, across runs (Herdr's ⚑ pills).
+-- "For You…": every orchestrate item waiting on you, across runs.
 -- Choosing one jumps to that run's orchestrator pane.
 rex.action{
   name = "for_you", title = "For You…", category = "Agents",
