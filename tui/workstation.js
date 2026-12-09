@@ -27,7 +27,7 @@ import { listRuns, ROOTS } from "./runs.js";
 import { forYouByRun, reviewByRun } from "./board-model.js";
 import { tables } from "./lib/state.js";
 import { mergeVerdict, promotions } from "./lib/merge.js";
-import { findLeads, boardRows, planSlots, holdLeads, prLists, prSections, MAX_SLOTS, needsYou, promptText, turnRunning, lastReply, ago } from "./workstation-model.js";
+import { findLeads, boardRows, stateLag, planSlots, holdLeads, prLists, prSections, MAX_SLOTS, needsYou, promptText, turnRunning, lastReply, ago } from "./workstation-model.js";
 import * as R from "./rex-moves.js";
 
 const WS = process.env.REX_WORKSTATION_SESSION || "workstation";
@@ -203,9 +203,12 @@ function rowLines(r, ui, cols) {
   // The run's progress, "5/15" units merged, before the state word: green once all are in.
   const pg = r.progress;
   const prog = pg ? `${pg.done === pg.total ? C.green : C.sub}${pg.done}/${pg.total}${C.off}  ` : "";
+  // Its pane has moved on but state.md hasn't: what the board shows may be out of date.
+  const lag = stateLag(r);
+  const stale = lag ? `${C.peach}⚠ state ${ago(r.stateAt)}${C.off}  ` : "";
   const lead = `${here}${col}${ic}${C.off} `;
-  const name = `${lead}${r.punted ? C.dim : `${C.text}${C.bold}`}${fit(r.short, cols - vis(lead) - vis(prog) - vis(right) - 3)}${C.off}`;
-  const head = `${name}${" ".repeat(Math.max(1, cols - vis(name) - vis(prog) - vis(right) - 1))}${prog}${right}${C.off}`;
+  const name = `${lead}${r.punted ? C.dim : `${C.text}${C.bold}`}${fit(r.short, cols - vis(lead) - vis(stale) - vis(prog) - vis(right) - 3)}${C.off}`;
+  const head = `${name}${" ".repeat(Math.max(1, cols - vis(name) - vis(stale) - vis(prog) - vis(right) - 1))}${stale}${prog}${right}${C.off}`;
   const lines = [head];
   // Folded (the default): just that line. Space opens what it waits on and its last message.
   if (!ui.open.has(r.run)) return lines;

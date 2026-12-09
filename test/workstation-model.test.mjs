@@ -250,3 +250,14 @@ test("runProgress: merged or done units out of all but dropped", async () => {
   assert.deepEqual(runProgress(md), { done: 3, total: 4 });
   assert.equal(runProgress("# State\n"), null);
 });
+
+test("stateLag: the pane moved on but state.md didn't", async () => {
+  const { stateLag } = await import("../tui/workstation-model.js");
+  const now = 10 * 3600_000, h = 3600_000;
+  const row = (stateAt, since, extra = {}) => ({ stateAt, since, state: "turn", ...extra });
+  assert.equal(stateLag(row(now - 4 * h, now - h), now), 4 * h);        // replied 3h after the last update
+  assert.equal(stateLag(row(now - 4 * h, now - 4 * h + 60_000), now), 0); // replied right after updating
+  assert.equal(stateLag(row(now - 40 * 60_000, now - 1000), now), 0);     // state.md under an hour old
+  assert.equal(stateLag(row(now - 4 * h, now - h, { punted: true }), now), 0);
+  assert.equal(stateLag(row(now - 4 * h, now - h, { state: "working" }), now), 0);
+});

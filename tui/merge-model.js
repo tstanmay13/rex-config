@@ -120,7 +120,13 @@ export function verdict(pr, rules, members = () => null, owners = null) {
     for (const o of unmet) add(`needs ${o}`, `needs code owner ${o}`);
   }
   const rollup = pr.statusCheckRollup ?? [];
-  const failed = [...new Set(rollup.filter((c) => checkState(c) === "fail").map(checkName))];
+  // Each check by its latest run. A cancelled run (usually superseded by a newer one) counts as
+  // failing only for a check the rules require: GitHub doesn't block on the others.
+  const required = new Set(rules.checks.map((c) => c.context));
+  const when = (c) => Date.parse(c.completedAt || c.startedAt || c.createdAt || "") || 0;
+  const latest = new Map();
+  for (const c of rollup) { const k = checkName(c); if (!latest.has(k) || when(c) >= when(latest.get(k))) latest.set(k, c); }
+  const failed = [...latest].filter(([k, c]) => checkState(c) === "fail" && ((c.conclusion || c.state) !== "CANCELLED" || required.has(k))).map(([k]) => k);
   if (failed.length) add(`${failed.length} check${failed.length > 1 ? "s" : ""} failing`, `checks failing: ${failed.join(", ")}`);
   if (block.length) return { state: "blocked", why: block.join(" · "), detail: detail.join("; ") };
   const seen = new Set(rollup.map(checkName));

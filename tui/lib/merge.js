@@ -57,6 +57,13 @@ export async function mergeVerdict(repo, n) {
     const info = await repoInfo(repo);
     if (!info) return null;
     const pr = await gh(["pr", "view", String(n), "-R", repo, "--json", FIELDS]);
+    // A stacked PR (based on another PR's branch, not the default branch) merges with its
+    // stack, never on its own: say what it sits on.
+    if (pr.state === "OPEN" && pr.baseRefName && pr.baseRefName !== info.defaultBranch) {
+      const below = await gh(["pr", "list", "-R", repo, "--head", pr.baseRefName, "--state", "open", "--json", "number"]).catch(() => []);
+      const on = below?.[0]?.number ? `#${below[0].number}` : pr.baseRefName;
+      return { state: "blocked", why: `stacked on ${on}`, detail: `based on ${pr.baseRefName}: merge it with its stack` };
+    }
     const rules = branchRules(info.rulesets, pr.baseRefName, info.defaultBranch);
     // Load the teams the rules name before judging, so members() can answer synchronously.
     const keys = [...rules.reviewers.map((r) => r.team).filter((t) => t != null)];

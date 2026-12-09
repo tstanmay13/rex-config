@@ -49,6 +49,7 @@ export function findLeads(runs, agents) {
     leads.push({
       run: r.run, short: r.run.replace(/^\d{4}-\d{2}-\d{2}-/, ""), block: rs.lead,
       session_id: rs.session_id, agent: byBlock.get(rs.lead) ?? null, progress: runProgress(r.text),
+      stateAt: r.mtime ? r.mtime * 1000 : 0,
     });
   }
   return leads;
@@ -81,6 +82,18 @@ export const waitKey = (row) =>
 
 // The board: one row per lead, those needing you first (permission prompts, then questions,
 // then finished turns), oldest wait first; then the rest.
+// How long a lead's state.md has lagged behind its pane, in ms, or 0. The board, notifier and
+// alerts read only state.md, so a lead that keeps replying in its pane without updating it
+// looks like it needs nothing. Flagged when its last turn ended more than 30 minutes after
+// state.md last changed, and state.md is over an hour old.
+export function stateLag(row, now = Date.now()) {
+  // Only a lead that finished a turn: a working one's record moves while a background shell
+  // runs, so its time says nothing about replies.
+  if (!row?.stateAt || !row.since || row.punted || row.state !== "turn") return 0;
+  if (row.since - row.stateAt < 30 * 60_000 || now - row.stateAt < 60 * 60_000) return 0;
+  return now - row.stateAt;
+}
+
 export function boardRows(leads, forYou = {}, review = {}, punted = new Set()) {
   const rows = leads.map((l) => ({ ...l, ...leadState(l.agent), forYou: forYou[l.run] ?? [], review: review[l.run] ?? [], punted: punted.has(l.run) }));
   return rows.sort((a, b) => {

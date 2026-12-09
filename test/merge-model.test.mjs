@@ -119,3 +119,12 @@ test("promotions: only the ones you started", () => {
   assert.equal(triggeredBy("no line"), null);
   assert.deepEqual(promotionRows([p(1, "me"), p(2, "someone"), p(3, "github-actions[bot]")], "me").map((r) => r.pr), [1]);
 });
+
+test("verdict: cancelled checks only block when required; a later pass wins", () => {
+  const rules = { approvals: [], reviewers: [], codeOwners: [], checks: [{ ruleset: "gate", context: "gate" }] };
+  const pr = (rollup) => ({ state: "OPEN", isDraft: false, mergeable: "MERGEABLE", files: [], reviews: [], author: { login: "me" }, statusCheckRollup: rollup });
+  const c = (name, conclusion, at) => ({ name, status: "COMPLETED", conclusion, completedAt: at });
+  assert.equal(verdict(pr([c("docs", "CANCELLED", "2026-01-01T00:00:00Z"), c("gate", "SUCCESS", "2026-01-01T00:00:00Z")]), rules).state, "merge");
+  assert.equal(verdict(pr([c("gate", "CANCELLED", "2026-01-01T00:00:00Z")]), rules).why, "1 check failing");
+  assert.equal(verdict(pr([c("lint", "FAILURE", "2026-01-01T00:00:00Z"), c("lint", "SUCCESS", "2026-01-01T01:00:00Z"), c("gate", "SUCCESS", "2026-01-01T00:00:00Z")]), rules).state, "merge");
+});
