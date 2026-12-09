@@ -1,6 +1,17 @@
 // workstation-model.js: pure logic for the workstation. It finds the orchestrator leads, builds
 // the board's rows, picks which lead sits in the reply slot, and pulls a lead's last message out
 // of its screen. No I/O, so the rules are unit tested.
+import { tables, orchWord } from "./lib/state.js";
+
+// How far a run thinks it is: { done, total } over its Units table, one unit per PR. Done is a
+// merged unit (or one at stage done); dropped units don't count. Units added later raise the
+// total, so it is the lead's current estimate, not a promise. null when it lists no units.
+export function runProgress(text = "") {
+  const units = tables(text).units.filter((u) => orchWord(u.status).word !== "dropped");
+  if (!units.length) return null;
+  const done = units.filter((u) => orchWord(u.status).word === "merged" || /^done$/i.test(u.stage ?? "")).length;
+  return { done, total: units.length };
+}
 
 // Claude Code's own status record has no id. Child records (ours: id=orchestrate) have one.
 export function ownRecord(records = []) {
@@ -37,7 +48,7 @@ export function findLeads(runs, agents) {
     if (!rs?.lead) continue;
     leads.push({
       run: r.run, short: r.run.replace(/^\d{4}-\d{2}-\d{2}-/, ""), block: rs.lead,
-      session_id: rs.session_id, agent: byBlock.get(rs.lead) ?? null,
+      session_id: rs.session_id, agent: byBlock.get(rs.lead) ?? null, progress: runProgress(r.text),
     });
   }
   return leads;

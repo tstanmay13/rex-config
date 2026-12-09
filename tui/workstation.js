@@ -200,9 +200,12 @@ function rowLines(r, ui, cols) {
   const mergeable = inReview && r.review.some((x) => ["merge", "checks"].includes(ui.verdicts?.[x.pr]?.state));
   const right = r.punted ? `${C.dim}punted${behind ? ` · ${behind}` : ""}` : need && r.since ? `${col}${ago(r.since)}` : mergeable ? `${C.green}you can merge` : inReview ? `${C.blue}in review` : `${C.dim}${r.state === "turn" ? "done" : word}`;
   // Fit the plain name, not the coloured string: escape codes would count against the width.
+  // The run's progress, "5/15" units merged, before the state word: green once all are in.
+  const pg = r.progress;
+  const prog = pg ? `${pg.done === pg.total ? C.green : C.sub}${pg.done}/${pg.total}${C.off}  ` : "";
   const lead = `${here}${col}${ic}${C.off} `;
-  const name = `${lead}${r.punted ? C.dim : `${C.text}${C.bold}`}${fit(r.short, cols - vis(lead) - vis(right) - 3)}${C.off}`;
-  const head = `${name}${" ".repeat(Math.max(1, cols - vis(name) - vis(right) - 1))}${right}${C.off}`;
+  const name = `${lead}${r.punted ? C.dim : `${C.text}${C.bold}`}${fit(r.short, cols - vis(lead) - vis(prog) - vis(right) - 3)}${C.off}`;
+  const head = `${name}${" ".repeat(Math.max(1, cols - vis(name) - vis(prog) - vis(right) - 1))}${prog}${right}${C.off}`;
   const lines = [head];
   // Folded (the default): just that line. Space opens what it waits on and its last message.
   if (!ui.open.has(r.run)) return lines;

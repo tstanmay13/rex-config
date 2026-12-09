@@ -235,3 +235,18 @@ test("planSlots: a punted lead leaves its slot at once, unless you're typing in 
   assert.deepEqual(planSlots({ slots: [{ block: "b1" }], rows: [row] }).send, ["b1"]);
   assert.deepEqual(planSlots({ slots: [{ block: "b1" }], rows: [row], typing: { b1: true } }).send, []);
 });
+
+test("runProgress: merged or done units out of all but dropped", async () => {
+  const { runProgress } = await import("../tui/workstation-model.js");
+  const md = `## Units
+| unit | stage | status | PR |
+|---|---|---|---|
+| U1 a | done | merged: in | #1 |
+| U2 b | real-run | merged: needs a run | #2 |
+| U3 c | done | waiting: demo | - |
+| U4 d | build | working: on it | #4 |
+| U5 e | build | dropped: not needed | - |
+`;
+  assert.deepEqual(runProgress(md), { done: 3, total: 4 });
+  assert.equal(runProgress("# State\n"), null);
+});
