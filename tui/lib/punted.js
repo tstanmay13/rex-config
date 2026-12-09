@@ -8,10 +8,19 @@ import { join } from "node:path";
 import { stateHome } from "./host.js";
 
 const FILE = () => join(stateHome(), "punted.json");
-const LINE = /^\*\*Punted:\*\*.*\n?/m;
+// A lead marks its run punted in state.md with a "**Punted:** <why>" line, or (as leads also
+// write it) a "**Paused:**" line or a "## Punted" / "## Paused" section, up to the next heading.
+const LINE = /^\*\*(?:Punted|Paused):\*\*.*\n?/m;
+const SECTION = /^## (?:Punted|Paused)\s*\n[\s\S]*?(?=^## |(?![\s\S]))/m;
 
 // The reason a run's state.md gives for punting it, or null.
-export const puntedBy = (text = "") => LINE.exec(text)?.[0].replace(/^\*\*Punted:\*\*\s*/, "").trim() ?? null;
+export function puntedBy(text = "") {
+  const l = LINE.exec(text);
+  if (l) return l[0].replace(/^\*\*(?:Punted|Paused):\*\*\s*/, "").trim();
+  const s = SECTION.exec(text);
+  return s ? s[0].replace(/^## \w+\s*\n/, "").trim().split("\n")[0] : null;
+}
+const unmark = (text) => text.replace(LINE, "").replace(SECTION, "");
 
 function listed() {
   try { return new Set(JSON.parse(readFileSync(FILE(), "utf8"))); } catch { return new Set(); }
@@ -36,7 +45,7 @@ export function togglePunt(run, runs = []) {
   mkdirSync(stateHome(), { recursive: true });
   writeFileSync(FILE(), JSON.stringify([...p].sort(), null, 1));
   if (!now && byLead && r.path) {
-    try { writeFileSync(r.path, readFileSync(r.path, "utf8").replace(LINE, "")); } catch {}
+    try { writeFileSync(r.path, unmark(readFileSync(r.path, "utf8"))); } catch {}
   }
   return now;
 }
