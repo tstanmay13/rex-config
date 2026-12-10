@@ -232,7 +232,7 @@ async function pass() {
     const got = await look();
     const prev = readJson("pad-state.json", { numbers: {} });
     const numbered = number(got.items, prev.numbers);
-    const { items, sent, marks } = answered(numbered.items, readJson("pad-answered.json", {}));
+    const { items, sent, marks } = answered([...numbered.items].sort((a, b) => a.n - b.n), readJson("pad-answered.json", {}));
     const { waiting, working } = got, numbers = numbered.numbers;
     writeAtomic("pad-answered.json", JSON.stringify(marks, null, 2));
     const isNew = fresh(items, Object.keys(prev.numbers)).length > 0;
