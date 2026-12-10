@@ -54,11 +54,13 @@ Everything else this config adds is in the command palette (Cmd-Shift-P), unboun
 
 ## Home: talk to daily, read the pad
 
-Cmd-Shift-H opens the **home** session (`tui/home.js` builds it the first time). It is one tab of three columns:
+Cmd-Shift-H opens the **home** session (`tui/home.js` builds it the first time). It is one tab: daily on the left, the pad over scratch on the right.
 
 - **Left, daily.** A Claude Code session that loads the `daily` skill (`skills/daily/SKILL.md`). It is the one conversation you type in. It answers pad items by number (`2 yes`, `3 merge`, `1 hold until Thursday`), starts runs (`ws new`) and scratch questions, and otherwise says nothing: it watches nothing and relays nothing. Start a fresh one each morning.
-- **Middle, the pad** (`tui/pad.js`, 30%). One screen of what needs you, numbered: decisions (with the lead's advice), actions, PRs GitHub says you can merge, approved promotions you started, and scratch answers. Below them, dimmed, what waits on someone else. It is rebuilt every 10 seconds from every open run's `## For you` and `## Waiting on review`, GitHub's merge verdicts, and the scratch questions; no model is involved. A number stays with its item while it is listed. PR numbers and ticket ids are links (click them); the ticket tracker's address comes from `~/.config/rex-config/links.json`, `{"tickets": {"url": "https://tracker/issue/{id}", "teams": ["ABC"]}}`, which stays out of this repo. The same list is written to `~/.local/state/rex-config/pad.md` and `pad.json`, which is what daily reads. When something new needs you, the pad reports `blocked` to Rex (OSC 7501), so Rex's sidebar, notification and Dock badge come from Rex itself.
-- **Right, the board over pulse** (30%). The board (`tui/workstation.js` with `REX_BOARD_MODE=overview`) lists every run's lead and PRs; pulse shows what agents are doing. It never moves panes; Enter on a lead goes to its session.
+- **Right, the pad** (`tui/pad.js`). One screen of what needs you, numbered: decisions (with the lead's advice), actions, PRs GitHub says you can merge, approved promotions you started, and scratch answers. Below them, dimmed, what waits on someone else. It is rebuilt within seconds of any change, from every open run's `## For you`, `## Asked by you` and `## Waiting on others`, GitHub's merge verdicts, and the scratch questions; no model is involved. A number stays with its item while it is listed. PR numbers and ticket ids are links (click them); the ticket tracker's address comes from `~/.config/rex-config/links.json`, `{"tickets": {"url": "https://tracker/issue/{id}", "teams": ["ABC"]}}`, which stays out of this repo. The same list is written to `~/.local/state/rex-config/pad.md` and `pad.json`, which is what daily reads. When something new needs you, the pad reports `blocked` to Rex (OSC 7501), so Rex's sidebar, notification and Dock badge come from Rex itself.
+- **Under the pad, scratch** (`tui/scratch-pane.js`). Your one-off questions: ⟳ working or ✓ with its one-line answer, and the last lines of the selected question's own tab. `n` asks a new one, `j`/`k` or a click selects, `d` closes it. Cmd-Shift-A and `scratch "…"` still work from anywhere.
+
+The board and pulse (`tui/workstation.js`, `tui/pulse.js`) are no longer on home; `node tui/home.js` closes them in an older home. They still run on their own if you start them.
 
 Leads stay in their own run sessions. Rex's sidebar grouped by priority (Cmd-Shift-H sets it) shows which ones are waiting; "Go to the Pad Item's Session" in the palette goes to the session of the item selected on the pad. Double-click on the pad also switches session when Rex's Remote Control setting is on.
 
@@ -86,7 +88,7 @@ git config rex.worktreeBase origin/main  # default: the remote's HEAD
 | --- | --- |
 | `rex/` | `init.lua` and its modules (`keys`, `agents`, `worktree`, `layout`, `look`). This folder is `~/.config/rex`. |
 | `bin/` | `task-worktree` and `worktree-prune`, the git work behind the actions. |
-| `tui/` | The pad, scratch, home builder, board, pulse and job board. `tui/lib/` holds parsing copied unchanged from herdr-config's mods, with `host.js` standing in for the Herdr mod API. |
+| `tui/` | The pad, the scratch pane and command, home builder, board, pulse and job board. `tui/lib/` holds parsing copied unchanged from herdr-config's mods, with `host.js` standing in for the Herdr mod API. |
 | `skills/daily/` | The skill daily loads. |
 | `docs/rex-notes.md` | The Rex facts this relies on, checked against Rex 1.0.1. |
 
