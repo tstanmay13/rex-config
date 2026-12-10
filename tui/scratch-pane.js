@@ -2,7 +2,7 @@
 // scratch-pane: the scratch questions on the home tab, under the pad.
 // One line per question (⟳ working, ✓ answered, with its one-line answer), and below the list the
 // last lines of the selected question's own tab, so you can read it without going there.
-//   n  ask a new question      j/k or click  select      d  done (close its tab)      r  refresh
+//   n  ask a new question (Backspace, Ctrl-U / Cmd-Backspace, Ctrl-W / Alt-Backspace edit it)      j/k or click  select      d  done (close its tab)      r  refresh
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFile } from "node:child_process";
@@ -82,8 +82,12 @@ process.stdin.on("data", async (d) => {
   if (ui.input != null) {
     if (k === "\r") { const q = ui.input.trim(); ui.input = null; if (q) await ask(q); else render(); return; }
     if (k === "\x1b") { ui.input = null; render(); return; }
-    if (k === "\x7f") ui.input = [...ui.input].slice(0, -1).join("");
-    else if (!k.startsWith("\x1b") && k >= " ") ui.input += k;
+    // Rex's keys (rex/keys.lua): Cmd-Backspace sends Ctrl-U, Alt-Backspace Ctrl-W.
+    if (k === "\x7f" || k === "\b") ui.input = [...ui.input].slice(0, -1).join("");
+    else if (k === "\x15") ui.input = "";
+    else if (k === "\x17" || k === "\x1b\x7f") ui.input = ui.input.replace(/\S+\s*$/, "");
+    else if (k.startsWith("\x1b[200~")) ui.input += k.replace(/\x1b\[20[01]~/g, "").replace(/[\r\n]+/g, " ");
+    else if (!k.startsWith("\x1b")) ui.input += k.replace(/[\x00-\x1f]/g, "");
     render();
     return;
   }
