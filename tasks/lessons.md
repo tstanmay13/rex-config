@@ -19,3 +19,5 @@
 ## Don't drop an approved task when another lands (2026-12-08)
 - I paused the yard replacement for an urgent board bug and then didn't go back to it until the user asked "what happened to that?".
 - Rule: when an interruption pauses approved work, say in the report that it's paused and resume it right after, unless told otherwise.
+
+- 2026-12-10: committed a real PR number to the public repo after the staged-diff grep printed it. Rule: the grep's result decides the commit. Any added line that matches stops the commit until it's replaced with made-up values, and test fixtures always use made-up numbers (e.g. 9407), never ones copied from a live pad.
