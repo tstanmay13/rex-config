@@ -6,7 +6,7 @@
 // with the message, badges their tabs, counts them on the Dock and notifies once per change.
 // When nothing is waiting, the record is cleared.
 //
-// The notifier calls publish() on every pass. `node tui/orchestrators.js --json` prints the
+// `node tui/orchestrators.js --json` prints the
 // For-you items with the pane to jump to, for the "For You…" palette action.
 import { openSync, writeSync, closeSync } from "node:fs";
 import { exec } from "./lib/host.js";

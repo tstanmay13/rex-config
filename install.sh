@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install rex-config: Rex, this config, Rex's agent skill and the notifier.
+# Install rex-config: Rex, this config, Rex's agent skill, scratch and the daily skill.
 # Safe to run again. Leaves any other terminal setup (Ghostty, Herdr, cmux) alone.
 set -euo pipefail
 REPO="$(cd "$(dirname "$0")" && pwd)"
@@ -34,19 +34,21 @@ ln -sfn "$REPO/tui/ws.js" "$HOME/.local/bin/ws"
 say "Agent skill (Claude Code, Codex...)"
 rex skill setup
 
-say "Notifier (macOS notifications for orchestrate's 'For you' items)"
-AGENTS="$HOME/Library/LaunchAgents"
-PLIST="$AGENTS/com.rexconfig.notifier.plist"
-mkdir -p "$AGENTS"
-sed -e "s#__NODE__#$(command -v node)#g" -e "s#__REPO__#$REPO#g" -e "s#__HOME__#$HOME#g" \
-  "$REPO/launchd/com.rexconfig.notifier.plist" > "$PLIST"
+say "scratch command (one-off questions in their own tab): ~/.local/bin/scratch"
+ln -sfn "$REPO/tui/scratch.js" "$HOME/.local/bin/scratch"
+
+say "daily skill (the conversation beside the pad): ~/.claude/skills/daily"
+mkdir -p "$HOME/.claude/skills"
+ln -sfn "$REPO/skills/daily" "$HOME/.claude/skills/daily"
+
+# The old notifier: Rex's own notifications replace it.
 launchctl bootout "gui/$(id -u)/com.rexconfig.notifier" 2>/dev/null || true
-launchctl bootstrap "gui/$(id -u)" "$PLIST"
+rm -f "$HOME/Library/LaunchAgents/com.rexconfig.notifier.plist"
 
 cat <<EOF
 
 Done. In Rex:
   1. Cmd-Shift-P -> "Apply Herdr Look" (theme, font, cursor, quiet notifications)
-  2. Cmd-Alt-O toggles the job board, Cmd-N starts a task.
+  2. Cmd-Shift-H goes home (daily beside the pad), Cmd-Shift-A asks in scratch, Cmd-N starts a task.
 Check everything with: $REPO/verify.sh
 EOF

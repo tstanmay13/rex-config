@@ -47,6 +47,9 @@ const DAILY_WINDOW = process.env.REX_DAILY_WINDOW || "daily";
 const DAILY_LABEL = "daily";
 const LEFT = 0.78; // daily and the slot share this much of the width, evenly; the board gets the rest
 const THIN = 9; // the collapsed board's width in columns
+// REX_BOARD_MODE=overview: the board is an optional tab beside the pad (tui/pad.js) and never
+// moves a pane. Enter on a lead goes to its session instead of pulling it into a slot.
+const OVERVIEW = process.env.REX_BOARD_MODE === "overview";
 function log(...a) { try { appendFileSync(LOG(), `${new Date().toISOString()} ${a.join(" ")}\n`); } catch {} }
 
 // ---------- state ----------
@@ -371,6 +374,15 @@ function askGitHub(ui) {
   }
 }
 
+// Switch the Mac app to a session. Needs Remote Control on in the app's settings; false if not.
+async function goSession(id) {
+  if (!id) return false;
+  const r = await exec("rex", ["client", "ls", "--json"]);
+  const app = r.code === 0 ? (JSON.parse(r.stdout).clients ?? []).find((c) => c.info?.kind === "app" && c.connection_state === "connected") : null;
+  if (!app) return false;
+  return (await exec("rex", ["-C", app.client_id, "do", "session.select", `session_id=${id}`])).code === 0;
+}
+
 // ---------- main loop ----------
 // An uncaught error ends the board (its pane's loop restarts it); log why first, since the
 // pane's own output is gone once the restarted board redraws.
@@ -411,6 +423,8 @@ async function main() {
       const runs = await listRuns();
       ui.runs = runs;
       const rows0 = boardRows(findLeads(runs, agents), forYouByRun(runs), reviewByRun(runs), loadPunted(runs));
+      const rows = rows0;
+      if (!OVERVIEW) {
       const idle = () => Object.entries(labels).find(([, l]) => l === IDLE_LABEL)?.[0];
       // Safety net: a move interrupted part way can leave a lead in a spare workstation window,
       // or a temporary pane behind. Send such leads to their run session and close our temporary
@@ -478,8 +492,6 @@ async function main() {
           log("pulse opened", pulse);
         } catch (e) { log("pulse failed", e.message); }
       }
-
-      const rows = rows0;
 
       s.held = holdLeads(s.held, rows);
       const fresh = async () => Object.assign(labels, await labelsIn(ws, win.window_id));
@@ -552,6 +564,7 @@ async function main() {
         try { await addToSlots(ws, s, b, labels, false, homeOf(b)); } catch (e) { ui.note = e.message; log("pull failed", e.message); }
       }
       save(s);
+      } // !OVERVIEW
 
       ui.inSlots = new Set(s.slots.map((x) => x.block));
       const prev = boardItems(ui)[ui.sel]?.key;
@@ -626,6 +639,8 @@ async function main() {
     else if (row && (k === " " || k === "\x1b[C" || k === "\x1b[D")) {
       if (ui.open.has(row.run) && k !== "\x1b[C") ui.open.delete(row.run);
       else { ui.open.add(row.run); pass(); }
+    } else if (row && k === "\r" && OVERVIEW) {
+      goSession(row.session_id).then((ok) => { if (!ok) { ui.note = "press ⌘⇧G to go there (or turn on Remote Control in Rex's settings)"; render(ui); } });
     } else if (row && k === "\r") {
       if (row.agent) { request({ bring: row.block }); pass(); } else ui.note = "that lead's pane is closed";
     } else if (row && k === "o") {

@@ -1,5 +1,5 @@
 // runs.js: the orchestrate run folders and their state.md, newest first. Shared by the
-// notifier and the workstation.
+// pad and the board.
 import { readdir, stat, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";

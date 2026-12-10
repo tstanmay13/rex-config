@@ -1,0 +1,53 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { collect, number, fresh, markdown, splitAdvice, isQuestion } from "../tui/pad-model.js";
+
+const run = { run: "2026-12-09-alpha", session_id: "session:a", lead: "block:a" };
+const fy = (ask, pr = null) => ({ ask, pr, url: pr ? `https://github.com/o/r/pull/${pr}` : null });
+
+test("a For you question is a decision, with the lead's advice split off", () => {
+  assert.deepEqual(splitAdvice("Split the readback into two PRs? — I'd say yes"), { text: "Split the readback into two PRs?", advice: "I'd say yes" });
+  assert.ok(isQuestion("Decide channel model [U7]"));
+  assert.ok(isQuestion("Ship without changelog? [U2]"));
+  assert.ok(!isQuestion("Send the reviewer a DM"));
+  const { items } = collect({ runs: [run], forYou: { [run.run]: [fy("Split it? — I'd say yes"), fy("Run the CLI login")] } });
+  assert.deepEqual(items.map((x) => [x.kind, x.text, x.advice, x.run, x.lead]), [
+    ["decide", "Split it?", "I'd say yes", "alpha", "block:a"], ["do", "Run the CLI login", "", "alpha", "block:a"]]);
+});
+
+test("GitHub decides whether a PR is yours to merge; merged ones drop off", () => {
+  const { items, waiting } = collect({
+    runs: [run],
+    forYou: { [run.run]: [fy("Merge #101 — auth fix", "101"), fy("Merge #102", "102"), fy("Merge #103", "103")] },
+    review: { [run.run]: [{ pr: "104", ask: "#104 needs review", url: null }] },
+    verdicts: { 101: { state: "merge" }, 102: { state: "blocked", why: "needs engineering review" }, 103: { state: "merged" }, 104: { state: "checks" } },
+  });
+  assert.deepEqual(items.map((x) => [x.kind, x.pr, x.why]), [["merge", "101", ""], ["merge", "104", "once checks finish"]]);
+  assert.deepEqual(waiting.map((x) => x.text), ["#102 needs engineering review"]);
+});
+
+test("approved promotions and answered scratch questions are for you; the rest wait", () => {
+  const { items, waiting } = collect({
+    promos: [{ pr: 9, what: "worker", state: "approved", approvedBy: "reviewer", url: "u" }, { pr: 8, what: "api", state: "none" }],
+    scratch: [{ id: "a", question: "Why did the alert fire?", answer: "Disk filled on the cron host" }, { id: "b", question: "What's on #5?" }],
+  });
+  assert.deepEqual(items.map((x) => x.kind), ["promo", "answer"]);
+  assert.deepEqual(waiting.map((x) => x.text), ["#8 api no approval yet", "What's on #5? (working)"]);
+});
+
+test("numbers stay with their item; a new item takes the lowest free number", () => {
+  const a = { key: "a", kind: "merge" }, b = { key: "b", kind: "decide" }, c = { key: "c", kind: "do" };
+  const one = number([a, b, c]);
+  assert.deepEqual(one.items.map((x) => [x.key, x.n]), [["b", 1], ["c", 2], ["a", 3]]);
+  const d = { key: "d", kind: "decide" };
+  const two = number([a, c, d], one.numbers); // b answered and gone; d is new
+  assert.deepEqual(two.items.map((x) => [x.key, x.n]), [["d", 1], ["c", 2], ["a", 3]]);
+  assert.deepEqual(fresh(two.items, Object.keys(one.numbers)).map((x) => x.key), ["d"]);
+});
+
+test("the markdown says plainly when nothing needs you", () => {
+  assert.match(markdown({ items: [], waiting: [] }, "10:42"), /^\*\*Nothing needs you right now\*\* · 10:42/);
+  const md = markdown({ items: [{ n: 1, kind: "decide", text: "Split it?", run: "alpha", advice: "I'd say yes", why: "" }], waiting: [{ text: "#7 needs review", run: "alpha" }] }, "9:00");
+  assert.match(md, /1\. Split it\? — alpha · I'd say yes/);
+  assert.match(md, /Waiting on others\n- #7 needs review · alpha/);
+});

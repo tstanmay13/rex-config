@@ -82,7 +82,7 @@ export const waitKey = (row) =>
 
 // The board: one row per lead, those needing you first (permission prompts, then questions,
 // then finished turns), oldest wait first; then the rest.
-// How long a lead's state.md has lagged behind its pane, in ms, or 0. The board, notifier and
+// How long a lead's state.md has lagged behind its pane, in ms, or 0. The board, pad and
 // alerts read only state.md, so a lead that keeps replying in its pane without updating it
 // looks like it needs nothing. Flagged when its last turn ended more than 30 minutes after
 // state.md last changed, and state.md is over an hour old.

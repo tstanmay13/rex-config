@@ -1,0 +1,106 @@
+// pad-model.js: what the pad shows. The pad is one screen of what needs you across every open
+// orchestrate run and scratch question, and nothing else. Pure functions, no I/O.
+//
+// Items, in this order:
+//   decide  a "For you" line that asks a question ("Decide …", or ends in "?")
+//   do      any other "For you" line that isn't a PR you can merge
+//   merge   a PR GitHub says you can merge now (or once checks finish)
+//   promo   a promotion you started that has its approval
+//   answer  a scratch question that has its answer
+// Everything else that is moving but waiting on someone other than you goes under "waiting".
+//
+// Numbers stay with an item while it is listed, so "2 yes" means the same item even if the pad
+// was rewritten in between. A new item takes the lowest free number.
+
+const KINDS = ["decide", "do", "merge", "promo", "answer"];
+const short = (run) => run.replace(/^\d{4}-\d{2}-\d{2}-/, "");
+
+// A "For you" line's recommendation, written by the lead as "<question> — I'd <answer>".
+export function splitAdvice(text = "") {
+  const m = /^(.*?)\s+[—–-]+\s+(I'd\b.*)$/.exec(text);
+  return m ? { text: m[1].trim(), advice: m[2].trim() } : { text: text.trim(), advice: "" };
+}
+
+export const isQuestion = (text = "") => /^decide\b/i.test(text) || /\?\s*(\[[^\]]*\])?\s*$/.test(splitAdvice(text).text);
+
+// runs: [{ run, session_id, lead }] (open, not punted). forYou: forYouByRun() items by run.
+// review: reviewByRun() by run. verdicts: { pr: mergeVerdict() }. promos: promotionRows().
+// scratch: [{ id, question, answer, answeredAt, at }].
+// Returns { items: [{ key, kind, run, text, advice, pr, url, why, session_id, lead, scratch }], waiting: [...] }.
+export function collect({ runs = [], forYou = {}, review = {}, verdicts = {}, promos = [], scratch = [] }) {
+  const items = [], waiting = [], seenPr = new Set();
+  for (const r of runs) {
+    const base = { run: short(r.run), session_id: r.session_id ?? null, lead: r.lead ?? null };
+    for (const x of forYou[r.run] ?? []) {
+      const v = x.pr ? verdicts[x.pr] : null;
+      if (v && (v.state === "merged" || v.state === "closed")) continue;
+      const { text, advice } = splitAdvice(x.ask ?? "");
+      const isMerge = x.pr && /^(merge|approve)\b/i.test(text);
+      if (isMerge) {
+        if (seenPr.has(x.pr)) continue;
+        seenPr.add(x.pr);
+        if (v?.state === "blocked") { waiting.push({ ...base, key: `pr:${x.pr}`, pr: x.pr, url: x.url, text: `#${x.pr} ${v.why}` }); continue; }
+        items.push({ ...base, key: `pr:${x.pr}`, kind: "merge", text: tidyMerge(text, x.pr), advice: "", pr: x.pr, url: x.url, why: v?.state === "checks" ? "once checks finish" : "" });
+        continue;
+      }
+      items.push({ ...base, key: `f:${r.run}:${x.ask}`, kind: isQuestion(x.ask) ? "decide" : "do", text, advice, pr: x.pr ?? null, url: x.url ?? null, why: "" });
+    }
+    for (const x of review[r.run] ?? []) {
+      if (!x.pr || seenPr.has(x.pr)) continue;
+      const v = verdicts[x.pr];
+      if (v && (v.state === "merged" || v.state === "closed")) continue;
+      seenPr.add(x.pr);
+      if (v && v.state !== "blocked") { items.push({ ...base, key: `pr:${x.pr}`, kind: "merge", text: `Merge #${x.pr} ${tidy(x.ask, x.pr)}`.trim(), advice: "", pr: x.pr, url: x.url, why: v.state === "checks" ? "once checks finish" : "" }); continue; }
+      waiting.push({ ...base, key: `pr:${x.pr}`, pr: x.pr, url: x.url, text: `#${x.pr} ${v?.why ?? tidy(x.ask, x.pr)}` });
+    }
+  }
+  for (const p of promos) {
+    if (p.state === "approved") items.push({ key: `promo:${p.pr}`, kind: "promo", run: "promotion", text: `Merge promotion #${p.pr} ${p.what}`, advice: "", pr: p.pr, url: p.url, why: `approved by ${p.approvedBy}` });
+    else waiting.push({ key: `promo:${p.pr}`, run: "promotion", pr: p.pr, url: p.url, text: `#${p.pr} ${p.what} ${p.state === "draft" ? "draft" : "no approval yet"}` });
+  }
+  for (const s of scratch) {
+    if (s.answer) items.push({ key: `s:${s.id}`, kind: "answer", run: "scratch", text: s.question, advice: s.answer, scratch: s.id, why: "" });
+    else waiting.push({ key: `s:${s.id}`, run: "scratch", scratch: s.id, text: `${s.question} (working)` });
+  }
+  return { items, waiting };
+}
+
+const tidy = (ask = "", pr) => ask.replace(new RegExp(`^.*?#${pr}\\s*(?:[—–-]\\s*)?`), "").replace(/\s*\[[^\]]+\]\s*$/, "").trim();
+const tidyMerge = (text, pr) => `Merge #${pr} ${tidy(text, pr)}`.trim();
+
+// Give each item its number. prev: { key: n } from the last rewrite. Returns { items (sorted, with
+// n), numbers (the map to keep) }.
+export function number(items, prev = {}) {
+  const keep = {}, used = new Set();
+  for (const x of items) if (prev[x.key] && !used.has(prev[x.key])) { keep[x.key] = prev[x.key]; used.add(prev[x.key]); }
+  let next = 1;
+  const order = [...items].sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind));
+  for (const x of order) {
+    if (keep[x.key]) continue;
+    while (used.has(next)) next++;
+    keep[x.key] = next; used.add(next);
+  }
+  const sorted = order.map((x) => ({ ...x, n: keep[x.key] }))
+    .sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || a.n - b.n);
+  return { items: sorted, numbers: keep };
+}
+
+// Keys listed now that weren't before: what the pad flags as new.
+export const fresh = (items, prevKeys = []) => { const p = new Set(prevKeys); return items.filter((x) => !p.has(x.key)); };
+
+
+// The pad as markdown, for pad.md (daily and you read the same thing).
+export function markdown({ items, waiting }, at) {
+  const out = [items.length ? `**Waiting on you** · ${at}` : `**Nothing needs you right now** · ${at}`, ""];
+  for (const x of items) {
+    const tail = [x.run, x.why, x.advice].filter(Boolean).join(" · ");
+    out.push(`${x.n}. ${x.kind === "answer" ? `Answer: ${x.text}` : x.text}${tail ? ` — ${tail}` : ""}`);
+  }
+  if (waiting.length) {
+    out.push("", "Waiting on others");
+    for (const w of waiting) out.push(`- ${w.text} · ${w.run}`);
+  }
+  return out.join("\n") + "\n";
+}
+
+export { KINDS };

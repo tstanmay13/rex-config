@@ -14,11 +14,12 @@ git clone https://github.com/tstanmay13/rex-config ~/rex-config
 ~/rex-config/install.sh
 ```
 
-`install.sh` is safe to run again. It does four things:
+`install.sh` is safe to run again. It does five things:
 1. Installs Rex if it is missing (`brew install --cask rex-app`).
 2. Links `~/.config/rex` to `rex/`. Any existing config is moved to a backup first.
 3. Runs `rex skill setup` so Claude Code and Codex know how to drive Rex.
-4. Starts a launchd agent for the notifier.
+4. Links the `scratch` command into `~/.local/bin` and the `daily` skill into `~/.claude/skills`.
+5. Removes the old notifier's launchd agent, if it is there.
 
 Then, in Rex, open the palette with **Cmd-Shift-P** and run **Apply Ghostty Look**. It imports Ghostty's Catppuccin Mocha theme file (Rex has none built in) and sets size 14, a block cursor with the blaze shader, Option as Alt, and sounds off. Rex 1.0.1 has no settings for Ghostty's copy-on-select, padding, unfocused-split dimming or mouse hiding. If the import does nothing, use Settings > Themes > Import and pick `/Applications/Ghostty.app/Contents/Resources/ghostty/themes/Catppuccin Mocha`.
 
@@ -80,46 +81,21 @@ The "for you" and "to approve" labels attach to the session whose name matches t
 
 The full map is in `rex/keys.lua`. Run `rex keymap` to see what each key does after the config is merged.
 
-## How "tell me when it's ready" works
+## Home: talk to daily, read the pad
 
-- **Agent state.** Claude Code reports `working`, `blocked` (with the question it is asking) and `done` to Rex through OSC 7501, with no hook needed. Rex shows the state on tabs, in the session picker and in the Activity sidebar. Rex's notification settings decide whether it also sends a macOS notification.
-- **Orchestrators.** This replaces Herdr's Orchestrators section and its ⚑ pills. Each run's orchestrator pane carries a second Rex status record, for example `⚑ 2 for you · ✓ 1 to approve`. That puts the pane in Rex's Activity sidebar with the message, badges its tab, counts it on the Dock badge, and notifies you when the count changes. The record clears when nothing is waiting.
-  - **How the pane is found:** the first agent tab in the session holding the run's workers, or else the first agent in a session named after the run, such as `dev-rehearsal-orch` for run `2026-11-06-dev-rehearsal`.
-  - **How the record gets there:** the notifier writes the OSC 7501 sequence to that pane's tty.
-- **Orchestrate runs.** `tui/notifier.js` runs under launchd. It watches `state.md` in `~/.claude/orchestrate/runs` and `~/.config/agent-orchestrate/runs`, and posts one macOS notification for each new "For you" item. The job board (`tui/job-board.js`) shows the same runs, with units, PR state, For you and Activity. Both use the same "already seen" list, so nothing is announced twice.
+Cmd-Shift-H opens the **home** session (`tui/home.js` builds it the first time):
 
-## Workstation
+- **Left, daily.** A Claude Code session that loads the `daily` skill (`skills/daily/SKILL.md`). It is the one conversation you type in. It answers pad items by number (`2 yes`, `3 merge`, `1 hold until Thursday`), starts runs (`ws new`) and scratch questions, and otherwise says nothing: it watches nothing and relays nothing. Start a fresh one each morning.
+- **Right, the pad** (`tui/pad.js`, 40%). One screen of what needs you, numbered: decisions (with the lead's advice), actions, PRs GitHub says you can merge, approved promotions you started, and scratch answers. Below them, dimmed, what waits on someone else. It is rebuilt every 10 seconds from every open run's `## For you` and `## Waiting on review`, GitHub's merge verdicts, and the scratch questions; no model is involved. A number stays with its item while it is listed. The same list is written to `~/.local/state/rex-config/pad.md` and `pad.json`, which is what daily reads. When something new needs you, the pad reports `blocked` to Rex (OSC 7501), so Rex's sidebar, notification and Dock badge come from Rex itself.
+- **Tab "overview".** The board (`tui/workstation.js` with `REX_BOARD_MODE=overview`) over pulse. It never moves panes; Enter on a lead goes to its session.
 
-The workstation is one Rex session where you talk to daily and answer every orchestrator without opening their sessions. It has three columns:
+Leads stay in their own run sessions. Rex's sidebar grouped by priority (Cmd-Shift-H sets it) shows which ones are waiting; Cmd-Shift-G goes to the session of the item selected on the pad. Double-click on the pad also switches session when Rex's Remote Control setting is on.
 
-- **Left, daily.** giga-orch's `daily` pane, pinned here, live. If it's missing, the board pulls it back in.
-- **Middle, the slot.** When an orchestrator (run lead) needs you, its live pane moves in and you answer it there. When you've answered and another lead is waiting, it goes home after 15 seconds and the next one moves in. It never moves while you have text in its prompt. Workers never move.
-- **Right, the board** (`tui/workstation.js`). One line per orchestrator, most urgent first: `?` a question or permission prompt, `⚑` "for you" items, `◷` waiting on someone else's review, `●` working, `▶` in the slot. Below them, two PR lists: **PRs ready for you** (a "for you" item naming a PR) and **PRs in review** (the runs' `## Waiting on review`, marked `not requested` until the review is requested). Space opens a lead's details: what it asks, its "for you" items and its last message. The board collapses to a strip a few columns wide that shows only the counts.
+**Scratch.** A one-off question ("why did this alert fire?") goes to its own tab in the `scratch` session with its own Claude, so it never fills daily's context: Cmd-Shift-A, or `scratch "question" [--cwd DIR]`, or ask daily. The scratch agent records a one-line answer with `scratch answer ID "…"`, which shows on the pad. `scratch done ID` closes the tab; a tab answered more than 4 hours ago closes by itself, and at most 5 can be open. `scratch ls` lists them.
 
-- **Under the board, pulse** (`tui/pulse.js`). What is going on that doesn't need you yet. **Agents**: each agent waiting or working in an open run, with what it's doing (Claude Code's spinner line or last recap, read from its screen; an agent whose status says working but whose screen shows no running turn, only a background shell, counts as idle). **Timeline**: each run over the last two hours, `█` working, `!` waiting on you, `▁` idle, with `↑` where a PR opened and `✓` where one merged. **PRs**: the runs' open PRs and what GitHub says about each (`tui/lib/merge.js`: you can merge, checks running, or what blocks it). **Feed**: what changed, newest first: PRs opened, merged, checks failing, becoming yours to merge, units ready or verified, workers finishing, agents starting to wait on you. The footer counts PRs merged today, agents working and the median time leads waited on you today. Hover over a line to see its detail in the footer; double-click an agent, run or feed line to bring its lead in, or a PR to open it. History is kept for a week in `~/.local/state/rex-config/pulse-status.jsonl` and `pulse-events.jsonl`, so the timeline and the waits survive restarts; they start empty and fill as pulse runs.
-- When nothing needs you, the slot column shows how many agents are running and each orchestrator with its workers and verifiers.
+**Orchestrate runs** write everything for you in `## For you` before any message (orchestrate 0.2.1+), and punt with a `**Punted:** <why>` line, which the pad and board both honour.
 
-| Key | What it does |
-| --- | --- |
-| Cmd-Shift-H | Go to the workstation. Inside it, jump between daily and the slot. |
-| Cmd-Shift-J | Put the next orchestrator that needs you in the slot. |
-| Cmd-Shift-G | Go to the run session of the lead selected on the board (to see its workers); Cmd-Shift-H comes back. Useful with Rex's sidebar hidden (Cmd-B). |
-| Cmd-Shift-B | Collapse the board to a strip, or open it again and focus it. |
-| `p` on a board row | Punt that run: it stays on the board, dimmed as "⏸ punted" (with "asking" or "N for you" if something is waiting), but never comes into the slot column, counts as needing you, or lists its PRs as ready, until you press `p` again. Kept in `~/.local/state/rex-config/punted.json`. |
-| Cmd-Alt-Arrows | Move focus between the columns (Rex). |
-| Cmd-Shift-Enter | Zoom the focused pane to the full window, and back (Rex). |
-| Cmd-W | On the slot, send the lead home. On daily or the board, nothing. Elsewhere it closes as usual. |
-| Board: j/k or the wheel, click, double-click or Enter, Space, o, c | Move, select, bring that lead into the slot (on a PR: open it), open a lead's details, open its PR, collapse. |
-
-A lead you send home stays home until what it waits on changes: a new question, or a changed "for you" list. Leads address their own run session with `-s <session_id>` from `state.md` (orchestrate 0.1.6+), so they keep reaching their workers from the slot. daily is now in the workstation session, so a `rex` command daily runs without `-s` acts on the workstation, not giga-orch.
-
-**Workstreams.** Each orchestrate run lives in its own Rex session named after it, with its lead in a window called `lead` and each worker in a window labelled with its unit id, `verifier` or `runner`. The lead opens those worker windows itself (orchestrate 0.1.6+). `ws` (`tui/ws.js`, linked to `~/.local/bin/ws`) starts and ends them, so daily can do it for you:
-
-- `ws new <slug> "<task>"` opens the session and runs `/orchestrate <task>` in it. The lead shows up on the board once it records its session.
-- `ws close <slug>` refuses while the run is open (ask its lead to close the run first, or pass `--force`). It sends the lead home if it is in the slot column, then kills the session.
-- `ws ls` lists workstreams and what each is doing.
-
-Positions are kept in `~/.local/state/rex-config/workstation.json`, and every move is logged to `workstation.log` beside it. Before closing the workstation session, run `node tui/workstation.js --home-all` to send daily and the slot lead home; closing the session would end them. `--pin` pins daily again.
+The old workstation (`rex/workstation.lua`, which pulled leads into a slot beside daily) is no longer loaded. Its code stays for now and goes once the home has run for a week.
 
 ## Per-repo settings
 
@@ -137,14 +113,13 @@ git config rex.worktreeBase origin/main  # default: the remote's HEAD
 | --- | --- |
 | `rex/` | `init.lua` and its modules (`keys`, `agents`, `worktree`, `layout`, `look`). This folder is `~/.config/rex`. |
 | `bin/` | `task-worktree` and `worktree-prune`, the git work behind the actions. |
-| `tui/` | The job board, workstation board, pulse and notifier. `tui/lib/` holds parsing copied unchanged from herdr-config's mods, with `host.js` standing in for the Herdr mod API. |
-| `launchd/` | The notifier's launch agent template. |
+| `tui/` | The pad, scratch, home builder, board, pulse and job board. `tui/lib/` holds parsing copied unchanged from herdr-config's mods, with `host.js` standing in for the Herdr mod API. |
+| `skills/daily/` | The skill daily loads. |
 | `docs/rex-notes.md` | The Rex facts this relies on, checked against Rex 1.0.1. |
 
 ## Known gaps
 
-- **Herdr's sidebar can't be rebuilt.** Rex's sidebar cannot be extended. Rex's sidebar and Activity view replace it, with orchestrator pills reported as status records (see above).
-- **Pills are written from outside the pane.** The notifier writes the pill straight to the orchestrator's tty. The write is one short invisible sequence, sent only when the count changes. In rare cases it could land in the middle of a screen update from Claude Code, and garble one frame.
+- **Herdr's sidebar can't be rebuilt.** Rex's sidebar cannot be extended. Rex's sidebar and Activity view replace it, with the pad reporting what needs you as a status record (see Home).
 - **Herdr swapped panes; Rex moves them.** Cmd-Alt-Shift-arrows moves the focused pane.
 - **Rex is closed-source beta software.** Action names may change. `rex keymap` reports bindings whose action no longer exists.
 

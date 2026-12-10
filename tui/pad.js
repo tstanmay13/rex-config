@@ -1,0 +1,224 @@
+#!/usr/bin/env node
+// pad.js: the pane beside daily that lists what needs you, numbered, on one screen. It reads every
+// open orchestrate run's state.md, GitHub's merge verdicts and the scratch questions, and writes
+// the same list to <state>/pad.md and pad.json, so daily answers "2 yes" from the file you see.
+// It uses no model. When something new needs you it reports "blocked" to Rex (OSC 7501), so the
+// sidebar, notification and Dock badge come from Rex itself.
+//   node tui/pad.js             the pane (runs in the home session)
+//   node tui/pad.js --selected  print the selected item's session (Cmd-Shift-G goes there)
+import { writeFileSync, readFileSync, mkdirSync, appendFileSync, renameSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { join } from "node:path";
+import { listRuns } from "./runs.js";
+import { forYouByRun, reviewByRun } from "./board-model.js";
+import { rexSession } from "./workstation-model.js";
+import { tables } from "./lib/state.js";
+import { loadPunted } from "./lib/punted.js";
+import { mergeVerdict, promotions } from "./lib/merge.js";
+import { stateHome, exec } from "./lib/host.js";
+import * as Scratch from "./lib/scratch.js";
+import { collect, number, fresh, markdown } from "./pad-model.js";
+
+const POLL_MS = 10_000;
+const RECENT_S = 14 * 86400; // a run untouched this long is left off
+const P = (f) => join(stateHome(), f);
+const log = (...a) => { try { appendFileSync(P("pad.log"), `${new Date().toISOString()} ${a.join(" ")}\n`); } catch {} };
+const readJson = (f, d) => { try { return JSON.parse(readFileSync(P(f), "utf8")); } catch { return d; } };
+const writeAtomic = (f, s) => { const tmp = P(`${f}.tmp`); writeFileSync(tmp, s); renameSync(tmp, P(f)); };
+
+if (process.argv[2] === "--selected") {
+  const pad = readJson("pad.json", { items: [] });
+  const sel = readJson("pad-selected.json", {});
+  const it = [...pad.items, ...(pad.waiting ?? [])].find((x) => x.key === sel.key);
+  console.log(it?.session_id ?? "");
+  process.exit(0);
+}
+
+const C = { // Catppuccin Mocha, as the board
+  text: "\x1b[38;2;205;214;244m", sub: "\x1b[38;2;166;173;200m", dim: "\x1b[38;2;108;112;134m",
+  red: "\x1b[38;2;243;139;168m", peach: "\x1b[38;2;250;179;135m", yellow: "\x1b[38;2;249;226;175m",
+  green: "\x1b[38;2;166;227;161m", blue: "\x1b[38;2;137;180;250m", mauve: "\x1b[38;2;203;166;247m",
+  sel: "\x1b[48;2;49;50;68m", bold: "\x1b[1m", off: "\x1b[0m",
+};
+// The number's colour says what kind of item it is; the text itself says what to do.
+const KIND = { decide: [C.peach], do: [C.yellow], merge: [C.green], promo: [C.mauve], answer: [C.blue] };
+const vis = (s) => [...s.replace(/\x1b\[[0-9;]*m|\x1b\]8;;[^\x1b]*\x1b\\/g, "")].length;
+function wrap(text, n, indent = "") {
+  const out = [];
+  let line = "";
+  for (const w of String(text).split(/\s+/).filter(Boolean)) {
+    if (line && vis(line) + 1 + vis(w) > n - indent.length) { out.push(line); line = w; } else line = line ? `${line} ${w}` : w;
+  }
+  if (line) out.push(line);
+  return out.map((l, i) => (i ? indent : "") + l);
+}
+const hhmm = (d = new Date()) => `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`;
+
+// ---------- reading the world ----------
+const repos = {}; // run -> "owner/name"
+async function repoOf(text, run) {
+  if (run in repos) return repos[run];
+  const dirs = tables(text).units.map((u) => u.worktree).filter((w) => w?.startsWith("/"));
+  for (const d of dirs) {
+    const r = await exec("git", ["-C", d, "remote", "get-url", "origin"]);
+    const m = r.code === 0 && /github\.com[:/]([^/\s]+\/[^/\s]+?)(?:\.git)?\s*$/.exec(r.stdout);
+    if (m) return (repos[run] = m[1]);
+  }
+  return (repos[run] = null);
+}
+
+const verdicts = {}, promosByRepo = {};
+async function look() {
+  const all = await listRuns();
+  const punted = loadPunted(all);
+  const now = Date.now() / 1000;
+  const open = all.filter((r) => r.text && !/^\*\*Closed:\*\*/m.test(r.text) && !punted.has(r.run) && now - r.mtime < RECENT_S);
+  const runs = open.map((r) => ({ run: r.run, ...(rexSession(r.text) ?? {}) }));
+  const forYou = forYouByRun(open), review = reviewByRun(open);
+  for (const r of open) {
+    const repo = await repoOf(r.text, r.run);
+    if (!repo) continue;
+    const prs = [...(forYou[r.run] ?? []), ...(review[r.run] ?? [])].map((x) => x.pr).filter(Boolean);
+    for (const pr of new Set(prs)) mergeVerdict(repo, pr).then((v) => { if (v) verdicts[pr] = v; }).catch(() => {});
+    if (!(repo in promosByRepo)) promosByRepo[repo] = [];
+    promotions(repo).then((l) => { promosByRepo[repo] = l ?? []; }).catch(() => {});
+  }
+  await Scratch.sweep().catch((e) => log("scratch sweep failed:", e.message));
+  const scratch = Scratch.list();
+  const scratchSession = scratch[0]?.session_id ?? null;
+  const got = collect({ runs, forYou, review, verdicts, promos: Object.values(promosByRepo).flat(), scratch });
+  for (const x of [...got.items, ...got.waiting]) if (x.scratch) { const s = scratch.find((q) => q.id === x.scratch); x.session_id = s?.session_id ?? scratchSession; x.window_id = s?.window_id ?? null; }
+  return got;
+}
+
+// ---------- status to Rex (OSC 7501) ----------
+let lastStatus = "";
+function status(items, isNew) {
+  const state = items.length ? "blocked" : "idle";
+  const msg = items.length ? `${items.length} need${items.length === 1 ? "s" : ""} you: ${items[0].text}` : "";
+  const sig = `${state}:${msg}`;
+  if (sig === lastStatus && !isNew) return;
+  lastStatus = sig;
+  // A new item re-raises the flag: idle first, so Rex treats it as a fresh report.
+  if (isNew && state === "blocked") process.stdout.write("\x1b]7501;state=idle:app=pad\x1b\\");
+  const b64 = Buffer.from(msg.slice(0, 200)).toString("base64");
+  process.stdout.write(state === "blocked" ? `\x1b]7501;state=blocked:kind=question:app=pad:msg=${b64}\x1b\\` : "\x1b]7501;state=idle:app=pad\x1b\\");
+}
+
+// ---------- drawing ----------
+const ui = { items: [], waiting: [], sel: 0, note: "", at: "", lineMap: {} };
+const selectable = () => [...ui.items, ...ui.waiting];
+function render() {
+  const cols = process.stdout.columns || 60, rows = process.stdout.rows || 30;
+  const out = [], map = {};
+  const push = (s, i) => { if (i != null) map[out.length + 1] = i; out.push(s); };
+  const n = ui.items.length;
+  push(`${C.bold}${n ? `${C.red}Waiting on you` : `${C.green}Nothing needs you right now`}${C.off}${C.dim} · ${ui.at}${C.off}`);
+  push("");
+  ui.items.forEach((x, i) => {
+    const [col] = KIND[x.kind];
+    const on = i === ui.sel ? C.sel : "";
+    const head = `${on}${col}${C.bold}${String(x.n).padStart(2)}.${C.off}${on} `;
+    const tag = (/\s*\[([^\]]+)\]\s*$/.exec(x.text) ?? [])[1];
+    const text = (x.kind === "answer" ? `Answer: ${x.text}` : x.text).replace(/\s*\[[^\]]+\]\s*$/, "");
+    wrap(text, cols - 4, "    ").forEach((l, j) => push(`${j ? on : head}${C.text}${l}${C.off}`, i));
+    const tail = [tag ? `${x.run} ${tag}` : x.run, x.why, x.advice].filter(Boolean).join(" · ");
+    for (const l of wrap(tail, cols - 4, "    ")) push(`${on}    ${C.dim}${l.trimStart()}${C.off}`, i);
+  });
+  if (ui.waiting.length) {
+    push("");
+    push(`${C.dim}Waiting on others${C.off}`);
+    ui.waiting.forEach((w, j) => {
+      const i = n + j, on = i === ui.sel ? C.sel : "";
+      push(`${on}${C.dim} · ${wrap(`${w.text} · ${w.run}`, cols - 4)[0]}${C.off}`, i);
+    });
+  }
+  const foot = `${C.dim}${ui.note || "⏎ open · ⌘⇧G go to its session · answer in daily: \"2 yes\""}${C.off}`;
+  const body = out.slice(0, Math.max(1, rows - 2));
+  if (out.length > body.length) body[body.length - 1] = `${C.dim}  … ${out.length - body.length + 1} more lines in pad.md${C.off}`;
+  ui.lineMap = map;
+  process.stdout.write("\x1b[H" + body.map((l) => l + "\x1b[K").join("\r\n") + "\x1b[J" + `\x1b[${rows};1H${foot}\x1b[K`);
+}
+
+// ---------- acting on an item ----------
+async function appClient() {
+  const r = await exec("rex", ["client", "ls", "--json"]);
+  const list = r.code === 0 ? JSON.parse(r.stdout).clients ?? [] : [];
+  return list.find((c) => c.info?.kind === "app" && c.connection_state === "connected")?.client_id ?? null;
+}
+async function go(x) {
+  if (x.url && (x.kind === "merge" || x.kind === "promo" || !x.session_id)) { execFile("open", [x.url]); return; }
+  if (!x.session_id) { ui.note = "nothing to open for this one"; return; }
+  if (x.window_id) await exec("rex", ["focus", "-s", x.session_id, x.window_id]);
+  const client = await appClient();
+  const r = client ? await exec("rex", ["-C", client, "do", "session.select", `session_id=${x.session_id}`]) : { code: 1 };
+  if (r.code !== 0) ui.note = "press ⌘⇧G to go there (or turn on Remote Control in Rex's settings)";
+}
+function remember() {
+  const it = selectable()[ui.sel];
+  try { writeFileSync(P("pad-selected.json"), JSON.stringify({ key: it?.key ?? null })); } catch {}
+}
+
+// ---------- main ----------
+for (const ev of ["uncaughtException", "unhandledRejection"]) process.on(ev, (e) => { try { log(`${ev}:`, e?.stack ?? e); } catch {} process.exit(1); });
+
+async function pass() {
+  try {
+    const { items: raw, waiting } = await look();
+    const prev = readJson("pad-state.json", { numbers: {} });
+    const { items, numbers } = number(raw, prev.numbers);
+    const isNew = fresh(items, Object.keys(prev.numbers)).length > 0;
+    const at = hhmm();
+    const md = markdown({ items, waiting }, at);
+    const json = JSON.stringify({ at: new Date().toISOString(), items, waiting }, null, 2);
+    const changed = md.replace(/ · \d+:\d+/, "") !== (readJson("pad-state.json", {}).md ?? "");
+    writeAtomic("pad.json", json);
+    if (changed) { writeAtomic("pad.md", md); log("pad changed:", items.length, "for you,", waiting.length, "waiting"); }
+    writeFileSync(P("pad-state.json"), JSON.stringify({ numbers, md: md.replace(/ · \d+:\d+/, "") }));
+    const key = selectable()[ui.sel]?.key;
+    Object.assign(ui, { items, waiting, at });
+    const i = selectable().findIndex((x) => x.key === key);
+    ui.sel = i >= 0 ? i : Math.min(ui.sel, Math.max(0, selectable().length - 1));
+    status(items, isNew);
+    remember();
+  } catch (e) { ui.note = `couldn't read the runs: ${e.message}`; log("pass failed:", e.stack ?? e); }
+  render();
+}
+
+mkdirSync(stateHome(), { recursive: true });
+process.stdout.write("\x1b[?1049h\x1b[?25l\x1b[?7l\x1b[?1000h\x1b[?1006h");
+const restore = () => process.stdout.write("\x1b]7501;state=idle:app=pad\x1b\\\x1b[?1000l\x1b[?1006l\x1b[?7h\x1b[?25h\x1b[?1049l");
+let lastClick = { i: -1, t: 0 };
+if (process.stdin.isTTY) process.stdin.setRawMode(true);
+process.stdin.resume();
+process.stdin.on("data", (d) => {
+  let k = d.toString();
+  const m = /^\x1b\[<(\d+);(\d+);(\d+)([Mm])$/.exec(k);
+  if (m) {
+    const [btn, row, press] = [+m[1], +m[3], m[4] === "M"];
+    if (btn === 64 || btn === 65) k = btn === 64 ? "k" : "j";
+    else if (btn !== 0 || !press) return;
+    else {
+      const i = ui.lineMap[row];
+      if (i == null) return;
+      const now = Date.now(), double = lastClick.i === i && now - lastClick.t < 450;
+      lastClick = double ? { i: -1, t: 0 } : { i, t: now };
+      ui.sel = i; remember();
+      if (!double) { render(); return; }
+      k = "\r";
+    }
+  }
+  ui.note = "";
+  const all = selectable();
+  if (k === "\x03" || k === "q") { restore(); process.exit(0); }
+  if (k === "j" || k === "\x1b[B") ui.sel = Math.min(ui.sel + 1, all.length - 1);
+  else if (k === "k" || k === "\x1b[A") ui.sel = Math.max(ui.sel - 1, 0);
+  else if (k === "r") { pass(); return; }
+  else if (k === "\r" && all[ui.sel]) { go(all[ui.sel]).then(render); }
+  remember();
+  render();
+});
+process.stdout.on("resize", render);
+process.on("SIGTERM", () => { restore(); process.exit(0); });
+pass();
+setInterval(pass, POLL_MS);
