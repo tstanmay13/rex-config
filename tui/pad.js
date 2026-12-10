@@ -163,7 +163,7 @@ const selectable = () => [...ui.items, ...ui.waiting];
 const STATS_MS = 15 * 60_000;
 let stats = readJson("pad-stats.json", null), statsBusy = false;
 function statsSoon(owner) {
-  if (!owner || statsBusy || (stats?.owner === owner && Date.now() - stats.at < STATS_MS)) return;
+  if (!owner || statsBusy || (stats?.owner === owner && stats.open != null && Date.now() - stats.at < STATS_MS)) return;
   statsBusy = true;
   prStats(owner).then((got) => {
     if (got) { stats = { ...got, owner }; writeAtomic("pad-stats.json", JSON.stringify(stats)); render(); }
@@ -171,8 +171,9 @@ function statsSoon(owner) {
 }
 function statsLine() {
   if (!stats) return null;
-  const row = (k) => `${stats[k].today} today · ${stats[k].week} week · ${stats[k].month} month · ${stats[k].all} all`;
-  return `${C.dim}Your PRs  ${C.off}${C.green}merged${C.off}${C.dim} ${row("merged")}   ${C.off}${C.blue}opened${C.off}${C.dim} ${row("opened")}${C.off}`;
+  if (stats.open == null) return null; // counts saved before open PRs were counted
+  const m = stats.merged;
+  return `${C.dim}Your PRs  ${C.off}${C.green}merged${C.off}${C.dim} ${m.today} today · ${m.week} week · ${m.month} month · ${m.all} all   ${C.off}${C.blue}open now${C.off}${C.dim} ${stats.open}${C.off}`;
 }
 
 function render() {
