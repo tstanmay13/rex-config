@@ -91,11 +91,15 @@ export const fresh = (items, prevKeys = []) => { const p = new Set(prevKeys); re
 
 
 // The pad as markdown, for pad.md (daily and you read the same thing).
-export function markdown({ items, waiting }, at) {
+export function markdown({ items, waiting, sent = [] }, at) {
   const out = [items.length ? `**Waiting on you** · ${at}` : `**Nothing needs you right now** · ${at}`, ""];
   for (const x of items) {
     const tail = [x.run, x.why, x.advice].filter(Boolean).join(" · ");
     out.push(linked(`${x.n}. ${x.kind === "answer" ? `Answer: ${x.text}` : x.text}${tail ? ` — ${tail}` : ""}`, x.links, md));
+  }
+  if (sent.length) {
+    out.push("", "Answered, waiting on the lead");
+    for (const x of sent) out.push(linked(`- ${x.text} — you said: ${x.answer} · ${x.run}`, x.links, md));
   }
   if (waiting.length) {
     out.push("", "Waiting on others");
@@ -129,5 +133,17 @@ export function linked(s, map, as) {
   return s.replace(new RegExp(`(?<![\\w/\\[])(${esc.join("|")})(?![\\w\\]])`, "g"), (k) => as(k, map[k]));
 }
 const md = (k, url) => `[${k}](${url})`;
+
+// Items the human has answered in daily (`pad.js --answered N …`) leave the numbered list at once
+// and wait, dimmed, until the lead removes them from its For you. `marks` is { key: { answer, at } };
+// a mark whose item has gone is dropped. Returns { items, sent, marks }.
+export function answered(items, marks = {}) {
+  const keep = {}, sent = [], open = [];
+  for (const x of items) {
+    const m = marks[x.key];
+    if (m) { keep[x.key] = m; sent.push({ ...x, answer: m.answer }); } else open.push(x);
+  }
+  return { items: open, sent, marks: keep };
+}
 
 export { KINDS };

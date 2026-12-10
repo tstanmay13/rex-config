@@ -5,8 +5,13 @@
 import { exec } from "./host.js";
 import { branchRules, parseCodeowners, verdict, promotionRows } from "../merge-model.js";
 
-const REPO_TTL = 10 * 60_000, PR_TTL = 45_000;
+const REPO_TTL = 10 * 60_000, PR_TTL = 20_000;
 const cache = new Map(); // key -> { at, value, pending }
+
+// Drop the cached PR verdicts and promotion lists (not the repo rules), so the next ask goes to GitHub.
+export function forget() {
+  for (const k of [...cache.keys()]) if (!k.startsWith("repo:")) cache.delete(k);
+}
 
 async function cached(key, ttl, load) {
   const c = cache.get(key);

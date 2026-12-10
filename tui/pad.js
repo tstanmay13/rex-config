@@ -14,18 +14,34 @@ import { forYouByRun, reviewByRun } from "./board-model.js";
 import { rexSession } from "./workstation-model.js";
 import { tables } from "./lib/state.js";
 import { loadPunted } from "./lib/punted.js";
-import { mergeVerdict, promotions } from "./lib/merge.js";
+import { mergeVerdict, promotions, forget } from "./lib/merge.js";
+import { watch } from "node:fs";
+import { ROOTS } from "./runs.js";
 import { stateHome, exec } from "./lib/host.js";
 import * as Scratch from "./lib/scratch.js";
-import { collect, number, fresh, markdown, links, linked } from "./pad-model.js";
+import { collect, number, fresh, markdown, links, linked, answered } from "./pad-model.js";
 import { homedir } from "node:os";
 
-const POLL_MS = 10_000;
+const POLL_MS = 5_000;
 const RECENT_S = 14 * 86400; // a run untouched this long is left off
 const P = (f) => join(stateHome(), f);
 const log = (...a) => { try { appendFileSync(P("pad.log"), `${new Date().toISOString()} ${a.join(" ")}\n`); } catch {} };
 const readJson = (f, d) => { try { return JSON.parse(readFileSync(P(f), "utf8")); } catch { return d; } };
 const writeAtomic = (f, s) => { const tmp = P(`${f}.tmp`); writeFileSync(tmp, s); renameSync(tmp, P(f)); };
+
+// `pad.js --answered N "<answer>"` (daily runs it after acting on item N): the item moves to
+// "Answered, waiting on the lead" at once, instead of waiting for the lead to edit its state.md.
+if (process.argv[2] === "--answered") {
+  const pad = readJson("pad.json", { items: [] });
+  const it = pad.items.find((x) => String(x.n) === String(process.argv[3]));
+  if (!it) { console.error(`no item ${process.argv[3]} on the pad`); process.exit(1); }
+  const marks = readJson("pad-answered.json", {});
+  marks[it.key] = { answer: process.argv.slice(4).join(" ") || "answered", at: new Date().toISOString() };
+  writeAtomic("pad-answered.json", JSON.stringify(marks, null, 2));
+  writeFileSync(P("pad-refresh"), new Date().toISOString());
+  console.log(`${it.n}. ${it.text} → answered`);
+  process.exit(0);
+}
 
 if (process.argv[2] === "--selected") {
   const pad = readJson("pad.json", { items: [] });
@@ -92,9 +108,19 @@ async function look() {
     const sid = rexSession(r.text)?.session_id;
     if (sid) repoBySession[sid] = repo;
     const prs = [...(forYou[r.run] ?? []), ...(review[r.run] ?? [])].map((x) => x.pr).filter(Boolean);
-    for (const pr of new Set(prs)) mergeVerdict(repo, pr).then((v) => { if (v) verdicts[pr] = v; }).catch(() => {});
+    // A verdict that changes redraws at once instead of waiting for the next pass.
+    for (const pr of new Set(prs)) mergeVerdict(repo, pr).then((v) => {
+      if (!v) return;
+      const changed = verdicts[pr]?.state !== v.state || verdicts[pr]?.why !== v.why;
+      verdicts[pr] = v;
+      if (changed) soon();
+    }).catch(() => {});
     if (!(repo in promosByRepo)) promosByRepo[repo] = [];
-    promotions(repo).then((l) => { promosByRepo[repo] = l ?? []; }).catch(() => {});
+    promotions(repo).then((l) => {
+      const changed = JSON.stringify(promosByRepo[repo]) !== JSON.stringify(l ?? []);
+      promosByRepo[repo] = l ?? [];
+      if (changed) soon();
+    }).catch(() => {});
   }
   await Scratch.sweep().catch((e) => log("scratch sweep failed:", e.message));
   const scratch = Scratch.list();
@@ -132,7 +158,7 @@ function status(items, isNew) {
 }
 
 // ---------- drawing ----------
-const ui = { items: [], waiting: [], sel: 0, note: "", at: "", lineMap: {} };
+const ui = { items: [], waiting: [], sent: [], sel: 0, note: "", at: "", lineMap: {} };
 const selectable = () => [...ui.items, ...ui.waiting];
 function render() {
   const cols = process.stdout.columns || 60, rows = process.stdout.rows || 30;
@@ -151,6 +177,11 @@ function render() {
     const tail = [tag ? `${x.run} ${tag}` : x.run, x.why, x.advice].filter(Boolean).join(" · ");
     for (const l of wrap(tail, cols - 4, "    ")) push(`${on}    ${C.dim}${linked(l.trimStart(), x.links, osc8)}${C.off}`, i);
   });
+  if (ui.sent.length) {
+    push("");
+    push(`${C.dim}Answered, waiting on the lead${C.off}`);
+    for (const x of ui.sent) push(`${C.dim} ✓ ${linked(wrap(`${x.text} — ${x.answer} · ${x.run}`, cols - 4)[0], x.links, osc8)}${C.off}`);
+  }
   if (ui.waiting.length) {
     push("");
     push(`${C.dim}Waiting on others${C.off}`);
@@ -159,7 +190,7 @@ function render() {
       push(`${on}${C.dim} · ${linked(wrap(`${w.text} · ${w.run}`, cols - 4)[0], w.links, osc8)}${C.off}`, i);
     });
   }
-  const foot = `${C.dim}${ui.note || "⏎ open · ⌘⇧G go to its session · answer in daily: \"2 yes\""}${C.off}`;
+  const foot = `${C.dim}${ui.note || "⏎ open · r refresh · answer in daily: \"2 yes\""}${C.off}`;
   const body = out.slice(0, Math.max(1, rows - 2));
   if (out.length > body.length) body[body.length - 1] = `${C.dim}  … ${out.length - body.length + 1} more lines in pad.md${C.off}`;
   ui.lineMap = map;
@@ -190,19 +221,22 @@ for (const ev of ["uncaughtException", "unhandledRejection"]) process.on(ev, (e)
 
 async function pass() {
   try {
-    const { items: raw, waiting } = await look();
+    const got = await look();
     const prev = readJson("pad-state.json", { numbers: {} });
-    const { items, numbers } = number(raw, prev.numbers);
+    const numbered = number(got.items, prev.numbers);
+    const { items, sent, marks } = answered(numbered.items, readJson("pad-answered.json", {}));
+    const { waiting } = got, numbers = numbered.numbers;
+    writeAtomic("pad-answered.json", JSON.stringify(marks, null, 2));
     const isNew = fresh(items, Object.keys(prev.numbers)).length > 0;
     const at = hhmm();
-    const md = markdown({ items, waiting }, at);
-    const json = JSON.stringify({ at: new Date().toISOString(), items, waiting }, null, 2);
+    const md = markdown({ items, waiting, sent }, at);
+    const json = JSON.stringify({ at: new Date().toISOString(), items, sent, waiting }, null, 2);
     const changed = md.replace(/ · \d+:\d+/, "") !== (readJson("pad-state.json", {}).md ?? "");
     writeAtomic("pad.json", json);
     if (changed) { writeAtomic("pad.md", md); log("pad changed:", items.length, "for you,", waiting.length, "waiting"); }
     writeFileSync(P("pad-state.json"), JSON.stringify({ numbers, md: md.replace(/ · \d+:\d+/, "") }));
     const key = selectable()[ui.sel]?.key;
-    Object.assign(ui, { items, waiting, at });
+    Object.assign(ui, { items, waiting, sent, at });
     const i = selectable().findIndex((x) => x.key === key);
     ui.sel = i >= 0 ? i : Math.min(ui.sel, Math.max(0, selectable().length - 1));
     status(items, isNew);
@@ -239,12 +273,29 @@ process.stdin.on("data", (d) => {
   if (k === "\x03" || k === "q") { restore(); process.exit(0); }
   if (k === "j" || k === "\x1b[B") ui.sel = Math.min(ui.sel + 1, all.length - 1);
   else if (k === "k" || k === "\x1b[A") ui.sel = Math.max(ui.sel - 1, 0);
-  else if (k === "r") { pass(); return; }
+  else if (k === "r") { forget(); soon(0); return; }
   else if (k === "\r" && all[ui.sel]) { go(all[ui.sel]).then(render); }
   remember();
   render();
 });
 process.stdout.on("resize", render);
 process.on("SIGTERM", () => { restore(); process.exit(0); });
-pass();
-setInterval(pass, POLL_MS);
+// Redraw soon after anything changes: a run's state.md, a scratch answer, or `touch
+// <state>/pad-refresh` (daily does this after acting, which also re-asks GitHub). The poll is
+// the fallback, and is what re-asks GitHub about PRs on its own.
+let running = false, again = false, timer = null;
+function soon(ms = 300) { clearTimeout(timer); timer = setTimeout(runPass, ms); }
+async function runPass() {
+  if (running) { again = true; return; }
+  running = true;
+  try { await pass(); } finally { running = false; if (again) { again = false; soon(); } }
+}
+for (const root of ROOTS()) {
+  try { watch(root, { recursive: true }, (_, f) => { if (!f || /state\.md$/.test(f)) soon(); }); } catch {}
+}
+try { mkdirSync(join(stateHome(), "scratch"), { recursive: true }); watch(join(stateHome(), "scratch"), () => soon()); } catch {}
+try {
+  watch(stateHome(), (_, f) => { if (f === "pad-refresh") { forget(); soon(0); } });
+} catch {}
+runPass();
+setInterval(runPass, POLL_MS);

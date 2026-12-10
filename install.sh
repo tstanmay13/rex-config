@@ -36,6 +36,8 @@ rex skill setup
 
 say "scratch command (one-off questions in their own tab): ~/.local/bin/scratch"
 ln -sfn "$REPO/tui/scratch.js" "$HOME/.local/bin/scratch"
+say "pad command (daily marks an item answered): ~/.local/bin/pad"
+ln -sfn "$REPO/tui/pad.js" "$HOME/.local/bin/pad"
 
 say "daily skill (the conversation beside the pad): ~/.claude/skills/daily"
 mkdir -p "$HOME/.claude/skills"
@@ -49,6 +51,6 @@ cat <<EOF
 
 Done. In Rex:
   1. Cmd-Shift-P -> "Apply Herdr Look" (theme, font, cursor, quiet notifications)
-  2. Cmd-Shift-H goes home (daily beside the pad), Cmd-Shift-A asks in scratch, Cmd-N starts a task.
+  2. Cmd-Shift-H goes home (daily beside the pad), Cmd-Shift-A asks in scratch.
 Check everything with: $REPO/verify.sh
 EOF

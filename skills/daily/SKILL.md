@@ -46,6 +46,10 @@ When the human answers like `2 yes`, `1 hold until Thursday`, `3 merge`, `4 done
 - **answer** (scratch): tell them the one-line answer if they ask; the full one is in its tab. `N done` runs `scratch done <scratch id>`, which closes the tab and drops it from the pad.
 - **hold / snooze**: send the lead "hold until <when>"; it moves the item out of For you itself.
 
+Right after acting on an item, mark it answered: `pad --answered <n> "<their answer, a few words>"` (once per item). The pad moves it to "Answered, waiting on the lead" at once; it leaves for good when the lead updates its For you. Never tell the human an item is handled while it still shows as open on the pad.
+
+After anything that changes GitHub (a merge, a review request), run `touch ~/.local/state/rex-config/pad-refresh` so the pad asks GitHub again now.
+
 Then reply in one or two lines: what you sent where. Nothing else.
 
 ## Start work

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { collect, number, fresh, markdown, splitAdvice, isQuestion, links, linked } from "../tui/pad-model.js";
+import { collect, number, fresh, markdown, splitAdvice, isQuestion, links, linked, answered } from "../tui/pad-model.js";
 
 const run = { run: "2026-12-09-alpha", session_id: "session:a", lead: "block:a" };
 const fy = (ask, pr = null) => ({ ask, pr, url: pr ? `https://github.com/o/r/pull/${pr}` : null });
@@ -67,4 +67,13 @@ test("an item that only mentions a merged PR stays; a merge item for it goes", (
   ] };
   const got = collect({ runs: [run], forYou, review: {}, verdicts: { 10: { state: "merged" } }, promos: [], scratch: [] });
   assert.deepEqual(got.items.map((x) => x.text), ["Start the promotion of #10 now?"]);
+});
+
+test("answered items leave the list until the lead drops them, then their mark goes", () => {
+  const items = [{ key: "a", text: "Ship it?" }, { key: "b", text: "Merge #1" }];
+  const got = answered(items, { a: { answer: "yes" }, gone: { answer: "no" } });
+  assert.deepEqual(got.items.map((x) => x.key), ["b"]);
+  assert.deepEqual(got.sent.map((x) => [x.key, x.answer]), [["a", "yes"]]);
+  assert.deepEqual(Object.keys(got.marks), ["a"]);
+  assert.match(markdown({ items: got.items, waiting: [], sent: got.sent }, "1:00"), /Answered, waiting on the lead\n- Ship it\? — you said: yes/);
 });
