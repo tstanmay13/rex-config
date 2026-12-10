@@ -140,3 +140,12 @@ test("a bare PR number found in two repos means the newer PR", () => {
   assert.equal(pick([{ repo: "o/main", created: null }, { repo: "o/site", created: null }]), null);
   assert.deepEqual(reposNamed("see site#216 and https://github.com/o/main/pull/1 and a #5", "o").sort(), ["o/main", "o/site"]);
 });
+
+import { held } from "../tui/pad-model.js";
+test("a waiting line becomes a merge only when it waits on a bypassable review", () => {
+  assert.equal(held("#901 is done; it waits for the domain, then a promotion [W2]"), true);
+  assert.equal(held("#902 needs one approval from an engineering CI reviewer, and goes after #900 [U7]"), true);
+  assert.equal(held("site#16 is done; it waits for the domain and needs your bypass or an approval"), true);
+  assert.equal(held("#903 needs Engineering's approval (asked 3 Dec), then it's yours [U1]"), false);
+  assert.equal(held("#904 Valkey cache — waiting on Platform review [U1]"), false);
+});

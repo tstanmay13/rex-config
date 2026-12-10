@@ -81,6 +81,10 @@ export function collect({ runs = [], forYou = {}, review = {}, verdicts = {}, pr
 function prRow(base, x, v, mine) {
   const what = tidy(x.ask, x.pr).split(/\s+[—–]\s+/)[0];
   const row = { ...base, key: `pr:${x.pr}`, pr: x.pr, url: x.url ?? null };
+  // A waiting line becomes "Merge #N" only when what it waits on is a review GitHub would let the
+  // human bypass. One held for anything else (a domain, a promotion, another PR) stays waiting:
+  // the lead's hold outranks GitHub saying the merge is allowed.
+  if (v?.state === "merge" && !mine && held(x.ask)) return ["waiting", { ...row, text: `#${x.pr} ${tidy(x.ask, x.pr)}` }];
   if (v?.state === "merge") return ["items", { ...row, kind: "merge", text: `Merge #${x.pr} ${what}`.trim(), advice: "", why: mine ? "" : "GitHub lets you merge it" }];
   const label = `#${x.pr}${what ? ` ${what}` : ""}`;
   if (v?.state === "checks") return ["waiting", { ...row, text: `${label} — checks running` }];
@@ -88,6 +92,13 @@ function prRow(base, x, v, mine) {
   return mine ? ["items", { ...row, kind: "merge", text: tidyMerge(x.ask, x.pr), advice: "", why: "" }] : ["waiting", { ...row, text: `#${x.pr} ${tidy(x.ask, x.pr)}` }];
 }
 
+// The line waits on something other than a review: "waits for/until/on", "after", "hold", "until".
+export const held = (ask = "") => {
+  const s = ask.replace(/\s*\[[^\]]+\]\s*$/, "");
+  if (/\b(hold|holds|held|holding|until|after)\b/i.test(s)) return true;
+  const waits = [...s.matchAll(/\bwait(?:s|ing)?\s+(?:for|on)\s+(.+?)(?=[;,—–]|\s+(?:and|then)\s|$)/gi)].map((m) => m[1]);
+  return waits.some((w) => !/review|approv|owner|team/i.test(w));
+};
 const tidy = (ask = "", pr) => ask.replace(new RegExp(`^.*?#${pr}\\s*(?:[—–-]\\s*)?`), "").replace(/\s*\[[^\]]+\]\s*$/, "").trim();
 const tidyMerge = (text, pr) => `Merge #${pr} ${tidy(text, pr)}`.trim();
 
