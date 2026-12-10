@@ -2,7 +2,7 @@
 -- an optional "overview" tab with the board and pulse. Leads stay in their own run sessions;
 -- Rex's sidebar, grouped by priority, shows which ones are waiting.
 --   Cmd-Shift-H  go home (builds the home session the first time)
---   Cmd-Shift-G  go to the session of the item selected on the pad
+--   (palette) "Go to the Pad Item's Session": the run or scratch session of the item selected on the pad
 --   Cmd-Shift-A  ask a one-off question in its own scratch tab
 
 local NODE = os.getenv("REX_CONFIG_NODE") or "node"
@@ -50,5 +50,4 @@ rex.action {
 }
 
 rex.bind("cmd+shift+h", "home_open")
-rex.bind("cmd+shift+g", "home_go")
 rex.bind("cmd+shift+a", "scratch_ask")

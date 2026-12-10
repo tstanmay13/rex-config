@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// home.js: build the home session, or print its id if it exists.
-//   window "home":     daily (a Claude Code session using the daily skill) | pad (tui/pad.js, 40%)
-//   window "overview": the board in overview mode (never moves panes) over pulse
+// home.js: build the home session, or print its id if it exists. One window, three columns:
+//   daily (a Claude Code session using the daily skill, 40%) | pad (tui/pad.js, 30%) |
+//   the board in overview mode (never moves panes) over pulse (30%)
 // Leads stay in their own run sessions; Rex's sidebar shows which ones are waiting.
 //   node tui/home.js [--cwd DIR]   DIR is where daily starts; remembered for next time (default ~)
 import { homedir } from "node:os";
@@ -26,8 +26,28 @@ async function rex(...args) {
 // A pane that restarts its script if it crashes; q quits it for good.
 const looped = (script) => ["/bin/sh", "-c", 'until "$0" "$1"; do sleep 2; done', NODE, `${REPO}/tui/${script}`];
 
+// The board column: the board (overview mode: never moves panes) over pulse, right of the pad.
+async function boardColumn(S, pad) {
+  const b = await rex("split", "-s", S, "-b", pad, "--split", "right", "--ratio", "50", "--label", "board", "--focus=false", "--shell=none", "--cwd", REPO,
+    "--env", "REX_BOARD_MODE=overview", "--env", `REX_WORKSTATION_SESSION=${HOME_LABEL}`, "--json", "--", ...looped("workstation.js"));
+  const board = b.block_id ?? b.block_ids?.[0];
+  await rex("split", "-s", S, "-b", board, "--split", "below", "--ratio", "45", "--label", "pulse", "--focus=false", "--shell=none", "--cwd", REPO, "--", ...looped("pulse.js"));
+}
+
 const existing = (await rex("ls", "--json")).sessions?.find((s) => s.label === HOME_LABEL);
-if (existing) { console.log(existing.session_id); process.exit(0); }
+if (existing) {
+  // A home from before the board moved in beside the pad: close its overview tab, add the column.
+  const S = existing.session_id;
+  const blocks = (await rex("block", "ls", "-s", S, "--json")).blocks ?? [];
+  const pad = blocks.find((b) => b.label === "pad");
+  const board = blocks.find((b) => b.label === "board");
+  if (pad && board && board.window_id !== pad.window_id) {
+    await rex("window", "close", "-s", S, board.window_id);
+    await boardColumn(S, pad.block_id);
+  }
+  console.log(S);
+  process.exit(0);
+}
 
 const made = await rex("new", HOME_LABEL, "--cwd", CWD, "--json", "--", "claude",
   "You are daily. Load the daily skill and follow it.");
@@ -36,12 +56,7 @@ const win = made.initial_windows[0];
 const daily = win.block_ids[0];
 await rex("window", "rename", "-s", S, win.window_id, "home");
 await rex("block", "rename", "-s", S, daily, "daily");
-await rex("split", "-s", S, "-b", daily, "--split", "right", "--ratio", "40", "--label", "pad", "--focus=false", "--shell=none", "--cwd", REPO, "--", ...looped("pad.js"));
-
-const ov = await rex("window", "new", "-s", S, "overview", "--focus=false", "--json", "--shell=none", "--cwd", REPO,
-  "--env", "REX_BOARD_MODE=overview", "--env", `REX_WORKSTATION_SESSION=${HOME_LABEL}`, "--", ...looped("workstation.js"));
-const board = ov.block_ids[0];
-await rex("block", "rename", "-s", S, board, "board");
-await rex("split", "-s", S, "-b", board, "--split", "below", "--ratio", "45", "--label", "pulse", "--focus=false", "--shell=none", "--cwd", REPO, "--", ...looped("pulse.js"));
+const p = await rex("split", "-s", S, "-b", daily, "--split", "right", "--ratio", "60", "--label", "pad", "--focus=false", "--shell=none", "--cwd", REPO, "--json", "--", ...looped("pad.js"));
+await boardColumn(S, p.block_id ?? p.block_ids?.[0]);
 await rex("focus", "-s", S, daily).catch(() => {});
 console.log(S);

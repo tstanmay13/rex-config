@@ -106,6 +106,3 @@ rex.action{
   end,
 }
 
-rex.bind("cmd+n", "task_worktree")
-rex.bind("cmd+shift+t", "task_worktree_tab")
-rex.bind("cmd+alt+k", "worktree_prune")

@@ -14,9 +14,9 @@ local function repo_root()
 end
 REX_CONFIG_REPO = os.getenv("REX_CONFIG_REPO") or repo_root()
 
-require("agents")   -- agent navigation (Cmd-[ / Cmd-]) and session select (Ctrl-1..9)
-require("keys")     -- the Herdr app key map
-require("worktree") -- Cmd-N / Cmd-Shift-T task worktrees, Cmd-Alt-K prune
-require("layout")   -- layout actions: the job board column
+require("agents")   -- agent navigation and session select actions (palette)
+require("keys")     -- Rex defaults plus text-editing keys
+require("worktree") -- task worktree actions (palette)
+require("layout")   -- job board actions (palette)
 require("look")     -- "Apply Herdr Look": theme, font, cursor, notifications
-require("home")     -- home: daily beside the pad, overview tab, scratch (Cmd-Shift-H, G, A)
+require("home")     -- home: daily, the pad and the board; scratch (Cmd-Shift-H, Cmd-Shift-A)

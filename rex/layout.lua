@@ -64,7 +64,6 @@ local JOBS = { label = "jobs", script = "job-board.js", direction = "horizontal"
 rex.action{ name = "jobs_toggle", title = "Toggle Job Board", category = "Layout",
   description = "Show or hide the orchestrate job board column in this tab.",
   run = function(ctx) return toggle(ctx, JOBS) end }
-rex.bind("cmd+alt+o", "jobs_toggle")
 
 -- "For You…": every orchestrate item waiting on you, across runs.
 -- Choosing one jumps to that run's orchestrator pane.
@@ -102,4 +101,3 @@ rex.action{
     return true
   end,
 }
-rex.bind("cmd+shift+f", "for_you")

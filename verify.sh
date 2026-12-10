@@ -16,8 +16,8 @@ for f in "$REPO"/bin/worktree-prune "$REPO"/tui/*.js; do check "$(basename "$f")
 
 echo "installed"
 check "~/.config/rex links here" bash -c "[ \"\$(readlink -f \"\${XDG_CONFIG_HOME:-\$HOME/.config}/rex\")\" = \"\$(readlink -f '$REPO/rex')\" ]"
-check "server keymap has our actions" bash -c "rex keymap 2>/dev/null | grep -q task_worktree"
-check "home keys are bound" bash -c "k=\$(rex keymap 2>/dev/null); for a in home_open home_go scratch_ask; do echo \"\$k\" | grep -q \$a || exit 1; done"
+check "home keys are bound" bash -c "k=\$(rex keymap 2>/dev/null); for a in home_open scratch_ask; do echo \"\$k\" | grep -q \$a || exit 1; done"
+check "only home and text keys are ours" bash -c "[ \$(rex keymap 2>/dev/null | grep -cE '(home|keys)\\.lua') -eq 8 ] && ! rex keymap 2>/dev/null | grep -qE '(layout|worktree|agents)\\.lua'"
 check "agent skill installed" bash -c "rex skill status | grep -A2 'Claude Code' | grep -q 'skill  current'"
 check "scratch command linked" bash -c "[ \"\$(readlink \$HOME/.local/bin/scratch)\" = '$REPO/tui/scratch.js' ]"
 check "daily skill linked" bash -c "[ \"\$(readlink \$HOME/.claude/skills/daily)\" = '$REPO/skills/daily' ]"
