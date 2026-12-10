@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // pad.js: the pane beside daily that lists what needs you, numbered, on one screen. It reads every
-// open orchestrate run's state.md, GitHub's merge verdicts and the scratch questions, and writes
+// open orchestrate run's state.md, GitHub's merge verdicts, and writes
 // the same list to <state>/pad.md and pad.json, so daily answers "2 yes" from the file you see.
 // It uses no model. When something new needs you it reports "blocked" to Rex (OSC 7501), so the
 // sidebar, notification and Dock badge come from Rex itself.
@@ -18,7 +18,6 @@ import { mergeVerdict, promotions, forget } from "./lib/merge.js";
 import { watch } from "node:fs";
 import { ROOTS } from "./runs.js";
 import { stateHome, exec } from "./lib/host.js";
-import * as Scratch from "./lib/scratch.js";
 import { collect, number, fresh, markdown, links, linked, answered } from "./pad-model.js";
 import { homedir } from "node:os";
 
@@ -123,17 +122,13 @@ async function look() {
       if (changed) soon();
     }).catch(() => {});
   }
-  await Scratch.sweep().catch((e) => log("scratch sweep failed:", e.message));
-  const scratch = Scratch.list();
-  const scratchSession = scratch[0]?.session_id ?? null;
-  const got = collect({ runs, forYou, review, verdicts, promos: Object.values(promosByRepo).flat(), scratch, asked });
+  const got = collect({ runs, forYou, review, verdicts, promos: Object.values(promosByRepo).flat(), asked });
   const tickets = readLinks();
   for (const x of [...got.items, ...got.waiting, ...got.working]) {
-    const repo = /github\.com\/([^/]+\/[^/]+)\/pull\//.exec(x.url ?? "")?.[1] ?? repoBySession[x.session_id] ?? (x.scratch ? null : usual);
+    const repo = /github\.com\/([^/]+\/[^/]+)\/pull\//.exec(x.url ?? "")?.[1] ?? repoBySession[x.session_id] ?? usual;
     if (x.pr && !x.url && repo) x.url = `https://github.com/${repo}/pull/${x.pr}`;
     x.links = links(x, { repo, tickets });
   }
-  for (const x of [...got.items, ...got.waiting, ...got.working]) if (x.scratch) { const s = scratch.find((q) => q.id === x.scratch); x.session_id = s?.session_id ?? scratchSession; x.window_id = s?.window_id ?? null; }
   return got;
 }
 
@@ -288,7 +283,7 @@ process.stdin.on("data", (d) => {
 });
 process.stdout.on("resize", render);
 process.on("SIGTERM", () => { restore(); process.exit(0); });
-// Redraw soon after anything changes: a run's state.md, a scratch answer, or `touch
+// Redraw soon after anything changes: a run's state.md, or `touch
 // <state>/pad-refresh` (daily does this after acting, which also re-asks GitHub). The poll is
 // the fallback, and is what re-asks GitHub about PRs on its own.
 let running = false, again = false, timer = null;
@@ -301,7 +296,6 @@ async function runPass() {
 for (const root of ROOTS()) {
   try { watch(root, { recursive: true }, (_, f) => { if (!f || /state\.md$/.test(f)) soon(); }); } catch {}
 }
-try { mkdirSync(join(stateHome(), "scratch"), { recursive: true }); watch(join(stateHome(), "scratch"), () => soon()); } catch {}
 try {
   watch(stateHome(), (_, f) => { if (f === "pad-refresh") { forget(); soon(0); } });
 } catch {}

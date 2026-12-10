@@ -18,7 +18,7 @@ git clone https://github.com/tstanmay13/rex-config ~/rex-config
 1. Installs Rex if it is missing (`brew install --cask rex-app`).
 2. Links `~/.config/rex` to `rex/`. Any existing config is moved to a backup first.
 3. Runs `rex skill setup` so Claude Code and Codex know how to drive Rex.
-4. Links the `scratch` command into `~/.local/bin` and the `daily` skill into `~/.claude/skills`.
+4. Links the `pad` and `can-merge` commands into `~/.local/bin` and the `daily` skill into `~/.claude/skills`.
 5. Removes the old notifier's launchd agent, if it is there.
 
 Then, in Rex, open the palette with **Cmd-Shift-P** and run **Apply Ghostty Look**. It imports Ghostty's Catppuccin Mocha theme file (Rex has none built in) and sets size 14, a block cursor with the blaze shader, Option as Alt, and sounds off. Rex 1.0.1 has no settings for Ghostty's copy-on-select, padding, unfocused-split dimming or mouse hiding. If the import does nothing, use Settings > Themes > Import and pick `/Applications/Ghostty.app/Contents/Resources/ghostty/themes/Catppuccin Mocha`.
@@ -47,7 +47,6 @@ Rex's own defaults, with two additions:
 | Key | Does |
 | --- | --- |
 | Cmd-Shift-H | Go home (build it if missing) and group the sidebar by priority |
-| Cmd-Shift-A | Ask a one-off question in a scratch tab |
 | Alt-arrows, Cmd-arrows, Alt-Backspace, Cmd-Backspace | Word and line moves, typed into the terminal |
 
 Everything else this config adds is in the command palette (Cmd-Shift-P), unbound: New Task Worktree, Clean Up Worktrees, Next Agent, For You, Toggle Job Board, Go to the Pad Item's Session. Run `rex keymap` to see the merged map.
@@ -56,15 +55,13 @@ Everything else this config adds is in the command palette (Cmd-Shift-P), unboun
 
 Cmd-Shift-H opens the **home** session (`tui/home.js` builds it the first time). It is one tab: daily on the left, the pad over scratch on the right.
 
-- **Left, daily.** A Claude Code session that loads the `daily` skill (`skills/daily/SKILL.md`). It is the one conversation you type in. It answers pad items by number (`2 yes`, `3 merge`, `1 hold until Thursday`), starts runs (`ws new`) and scratch questions, and otherwise says nothing: it watches nothing and relays nothing. Start a fresh one each morning.
-- **Right, the pad** (`tui/pad.js`). One screen of what needs you, numbered: decisions (with the lead's advice), actions, PRs GitHub says you can merge, approved promotions you started, and scratch answers. Below them, dimmed, what waits on someone else. It is rebuilt within seconds of any change, from every open run's `## For you`, `## Asked by you` and `## Waiting on others`, GitHub's merge verdicts, and the scratch questions; no model is involved. A number stays with its item while it is listed. PR numbers and ticket ids are links (click them); the ticket tracker's address comes from `~/.config/rex-config/links.json`, `{"tickets": {"url": "https://tracker/issue/{id}", "teams": ["ABC"]}}`, which stays out of this repo. The same list is written to `~/.local/state/rex-config/pad.md` and `pad.json`, which is what daily reads. When something new needs you, the pad reports `blocked` to Rex (OSC 7501), so Rex's sidebar, notification and Dock badge come from Rex itself.
-- **Under the pad, scratch** (`tui/scratch-pane.js`). Your one-off questions: ⟳ working or ✓ with its one-line answer, and the last lines of the selected question's own tab. `n` asks a new one, `j`/`k` or a click selects, `d` closes it. Cmd-Shift-A and `scratch "…"` still work from anywhere.
+- **Left, daily.** A Claude Code session that loads the `daily` skill (`skills/daily/SKILL.md`). It is the one conversation you type in. It answers pad items by number (`2 yes`, `3 merge`, `1 hold until Thursday`), starts runs (`ws new`), and otherwise says nothing: it watches nothing and relays nothing. Start a fresh one each morning.
+- **Right, the pad** (`tui/pad.js`). One screen of what needs you, numbered: decisions (with the lead's advice), actions, PRs GitHub says you can merge, and approved promotions you started. Below them, dimmed, what waits on someone else. It is rebuilt within seconds of any change, from every open run's `## For you`, `## Asked by you` and `## Waiting on others`, GitHub's merge verdicts; no model is involved. A number stays with its item while it is listed. PR numbers and ticket ids are links (click them); the ticket tracker's address comes from `~/.config/rex-config/links.json`, `{"tickets": {"url": "https://tracker/issue/{id}", "teams": ["ABC"]}}`, which stays out of this repo. The same list is written to `~/.local/state/rex-config/pad.md` and `pad.json`, which is what daily reads. When something new needs you, the pad reports `blocked` to Rex (OSC 7501), so Rex's sidebar, notification and Dock badge come from Rex itself.
+- **Under the pad, scratch.** A plain Claude Code session for random questions, so they stay out of daily's context. Nothing tracks it; if you quit it, Cmd-Shift-H opens a fresh one.
 
 The board and pulse (`tui/workstation.js`, `tui/pulse.js`) are no longer on home; `node tui/home.js` closes them in an older home. They still run on their own if you start them.
 
 Leads stay in their own run sessions. Rex's sidebar grouped by priority (Cmd-Shift-H sets it) shows which ones are waiting; "Go to the Pad Item's Session" in the palette goes to the session of the item selected on the pad. Double-click on the pad also switches session when Rex's Remote Control setting is on.
-
-**Scratch.** A one-off question ("why did this alert fire?") goes to its own tab in the `scratch` session with its own Claude, so it never fills daily's context: Cmd-Shift-A, or `scratch "question" [--cwd DIR]`, or ask daily. The scratch agent records a one-line answer with `scratch answer ID "…"`, which shows on the pad. `scratch done ID` closes the tab; a tab answered more than 4 hours ago closes by itself, and at most 5 can be open. `scratch ls` lists them.
 
 **Who can merge.** `can-merge <PR>` prints GitHub's answer: `merge` (you can merge, bypassing any rule you're allowed to), `checks` (checks still running) or `blocked` (a rule you can't bypass, a conflict, failing checks). The pad, the board and the leads all use this one verdict, so a run never decides for itself that a PR needs someone else's review.
 
@@ -88,7 +85,7 @@ git config rex.worktreeBase origin/main  # default: the remote's HEAD
 | --- | --- |
 | `rex/` | `init.lua` and its modules (`keys`, `agents`, `worktree`, `layout`, `look`). This folder is `~/.config/rex`. |
 | `bin/` | `task-worktree` and `worktree-prune`, the git work behind the actions. |
-| `tui/` | The pad, the scratch pane and command, home builder, board, pulse and job board. `tui/lib/` holds parsing copied unchanged from herdr-config's mods, with `host.js` standing in for the Herdr mod API. |
+| `tui/` | The pad, home builder, board, pulse and job board. `tui/lib/` holds parsing copied unchanged from herdr-config's mods, with `host.js` standing in for the Herdr mod API. |
 | `skills/daily/` | The skill daily loads. |
 | `docs/rex-notes.md` | The Rex facts this relies on, checked against Rex 1.0.1. |
 

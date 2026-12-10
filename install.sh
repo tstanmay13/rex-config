@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install rex-config: Rex, this config, Rex's agent skill, scratch and the daily skill.
+# Install rex-config: Rex, this config, Rex's agent skill and the daily skill.
 # Safe to run again. Leaves any other terminal setup (Ghostty, Herdr, cmux) alone.
 set -euo pipefail
 REPO="$(cd "$(dirname "$0")" && pwd)"
@@ -34,8 +34,7 @@ ln -sfn "$REPO/tui/ws.js" "$HOME/.local/bin/ws"
 say "Agent skill (Claude Code, Codex...)"
 rex skill setup
 
-say "scratch command (one-off questions in their own tab): ~/.local/bin/scratch"
-ln -sfn "$REPO/tui/scratch.js" "$HOME/.local/bin/scratch"
+rm -f "$HOME/.local/bin/scratch" # scratch is now a plain Claude pane on home
 say "pad command (daily marks an item answered): ~/.local/bin/pad"
 ln -sfn "$REPO/tui/pad.js" "$HOME/.local/bin/pad"
 say "can-merge command (can the human merge a PR now, from GitHub's rules): ~/.local/bin/can-merge"
@@ -53,6 +52,6 @@ cat <<EOF
 
 Done. In Rex:
   1. Cmd-Shift-P -> "Apply Herdr Look" (theme, font, cursor, quiet notifications)
-  2. Cmd-Shift-H goes home (daily beside the pad), Cmd-Shift-A asks in scratch.
+  2. Cmd-Shift-H goes home (daily beside the pad, scratch under it).
 Check everything with: $REPO/verify.sh
 EOF

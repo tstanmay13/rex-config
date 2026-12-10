@@ -1,12 +1,11 @@
 // pad-model.js: what the pad shows. The pad is one screen of what needs you across every open
-// orchestrate run and scratch question, and nothing else. Pure functions, no I/O.
+// orchestrate run, and nothing else. Pure functions, no I/O.
 //
 // Items, in this order:
 //   decide  a "For you" line that asks a question ("Decide …", or ends in "?")
 //   do      any other "For you" line that isn't a PR you can merge
 //   merge   a PR GitHub says you can merge now (or once checks finish)
 //   promo   a promotion you started that has its approval
-//   answer  a scratch question that has its answer
 // Everything else that is moving but waiting on someone other than you goes under "waiting".
 //
 // Numbers stay with an item while it is listed, so "2 yes" means the same item even if the pad
@@ -25,11 +24,10 @@ export const isQuestion = (text = "") => /^decide\b/i.test(text) || /\?\s*(\[[^\
 
 // runs: [{ run, session_id, lead }] (open, not punted). forYou: forYouByRun() items by run.
 // review: reviewByRun() by run. verdicts: { pr: mergeVerdict() }. promos: promotionRows().
-// scratch: [{ id, question, answer, answeredAt, at }].
-// Returns { items: [{ key, kind, run, text, advice, pr, url, why, session_id, lead, scratch }], waiting: [...] }.
+// Returns { items: [{ key, kind, run, text, advice, pr, url, why, session_id, lead }], waiting: [...] }.
 // asked: { run: ["<what you asked> — <status>", ...] } from each run's `## Asked by you`.
-// Work you handed out (asked, and scratch questions still working) goes in `working`.
-export function collect({ runs = [], forYou = {}, review = {}, verdicts = {}, promos = [], scratch = [], asked = {} }) {
+// Work you handed out (a run's `## Asked by you`) goes in `working`.
+export function collect({ runs = [], forYou = {}, review = {}, verdicts = {}, promos = [], asked = {} }) {
   const items = [], waiting = [], working = [], seenPr = new Set();
   const place = ([where, row]) => (where === "items" ? items : waiting).push(row);
   for (const r of runs) {
@@ -71,10 +69,6 @@ export function collect({ runs = [], forYou = {}, review = {}, verdicts = {}, pr
     }
     if (p.state === "approved") items.push({ key: `promo:${p.pr}`, kind: "promo", run: "promotion", text: `Merge promotion #${p.pr} ${p.what}`, advice: "", pr: p.pr, url: p.url, why: `approved by ${p.approvedBy}` });
     else waiting.push({ key: `promo:${p.pr}`, run: "promotion", pr: p.pr, url: p.url, text: `#${p.pr} ${p.what} ${p.state === "draft" ? "draft" : "no approval yet"}` });
-  }
-  for (const s of scratch) {
-    if (s.answer) items.push({ key: `s:${s.id}`, kind: "answer", run: "scratch", text: s.question, advice: s.answer, scratch: s.id, why: "" });
-    else working.push({ key: `s:${s.id}`, run: "scratch", scratch: s.id, text: s.question, status: "working" });
   }
   return { items, waiting, working };
 }

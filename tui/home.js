@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // home.js: build the home session, or repair it and print its id. One tab:
 //   daily (a Claude Code session using the daily skill) | the pad (tui/pad.js) over scratch
-//   (tui/scratch-pane.js: the one-off questions, their answers, and the selected one's tab)
+//   (a plain Claude Code session for random questions, kept out of daily's context)
 // Leads stay in their own run sessions; Rex's sidebar shows which ones are waiting.
 //   node tui/home.js [--cwd DIR]   DIR is where daily starts; remembered for next time (default ~)
 import { homedir } from "node:os";
@@ -14,7 +14,7 @@ const HOME_LABEL = process.env.REX_HOME_SESSION || "home";
 const REPO = new URL("..", import.meta.url).pathname.replace(/\/$/, "");
 const NODE = process.execPath;
 const at = process.argv.indexOf("--cwd");
-// Where daily (and scratch questions asked from a key) start: --cwd once, remembered after.
+// Where daily and scratch start: --cwd once, remembered after.
 const saved = (() => { try { return JSON.parse(readFileSync(join(stateHome(), "home.json"), "utf8")).cwd; } catch { return null; } })();
 const CWD = at > 0 ? process.argv[at + 1] : saved || homedir();
 if (at > 0) { mkdirSync(stateHome(), { recursive: true }); writeFileSync(join(stateHome(), "home.json"), JSON.stringify({ cwd: CWD })); }
@@ -40,7 +40,7 @@ async function repair(S) {
   const daily = find("daily");
   if (!daily) return;
   const pad = find("pad") ?? (await pane(S, daily, "right", 50, "pad", "pad.js"));
-  if (!find("scratch")) await pane(S, pad, "below", 40, "scratch", "scratch-pane.js");
+  if (!find("scratch")) await rex("split", "-s", S, "-b", pad, "--split", "below", "--ratio", "50", "--label", "scratch", "--focus=false", "--cwd", CWD, "--", "claude");
   await api("session.resize_pane", { before_block_id: daily, after_block_id: pad, direction: "horizontal", ratio: 0.5 }, S).catch(() => {});
 }
 

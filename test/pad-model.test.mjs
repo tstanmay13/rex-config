@@ -35,14 +35,12 @@ test("a PR the run says needs someone's review is yours when GitHub lets you mer
   assert.deepEqual(items.map((x) => [x.text, x.why]), [["Merge #105 knowledge tools", "GitHub lets you merge it"]]);
 });
 
-test("approved promotions and answered scratch questions are for you; open questions are work in progress", () => {
-  const { items, waiting, working } = collect({
+test("approved promotions are for you; unapproved ones wait", () => {
+  const { items, waiting } = collect({
     promos: [{ pr: 9, what: "worker", state: "approved", approvedBy: "reviewer", url: "u" }, { pr: 8, what: "api", state: "none" }],
-    scratch: [{ id: "a", question: "Why did the alert fire?", answer: "Disk filled on the cron host" }, { id: "b", question: "What's on #5?" }],
   });
-  assert.deepEqual(items.map((x) => x.kind), ["promo", "answer"]);
+  assert.deepEqual(items.map((x) => x.kind), ["promo"]);
   assert.deepEqual(waiting.map((x) => x.text), ["#8 api no approval yet"]);
-  assert.deepEqual(working.map((x) => [x.text, x.status]), [["What's on #5?", "working"]]);
 });
 
 test("numbers stay with their item; a new item takes the lowest free number", () => {
@@ -75,7 +73,7 @@ test("an item that only mentions a merged PR stays; a merge item for it goes", (
     { ask: "Start the promotion of #10 now? — I'd start it", pr: "10" },
     { ask: "Merge #10 — the fix", pr: "10" },
   ] };
-  const got = collect({ runs: [run], forYou, review: {}, verdicts: { 10: { state: "merged" } }, promos: [], scratch: [] });
+  const got = collect({ runs: [run], forYou, review: {}, verdicts: { 10: { state: "merged" } }, promos: [] });
   assert.deepEqual(got.items.map((x) => x.text), ["Start the promotion of #10 now?"]);
 });
 

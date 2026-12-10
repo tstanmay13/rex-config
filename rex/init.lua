@@ -19,4 +19,4 @@ require("keys")     -- Rex defaults plus text-editing keys
 require("worktree") -- task worktree actions (palette)
 require("layout")   -- job board actions (palette)
 require("look")     -- "Apply Herdr Look": theme, font, cursor, notifications
-require("home")     -- home: daily, the pad and the board; scratch (Cmd-Shift-H, Cmd-Shift-A)
+require("home")     -- home: daily, the pad and scratch (Cmd-Shift-H)
