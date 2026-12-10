@@ -39,7 +39,8 @@ export function collect({ runs = [], forYou = {}, review = {}, verdicts = {}, pr
     for (const x of forYou[r.run] ?? []) {
       const v = x.pr ? verdicts[x.pr] : null;
       const { text, advice } = splitAdvice(x.ask ?? "");
-      const isMerge = x.pr && /^(merge|approve)\b/i.test(text);
+      // "Merge #N …" or "Approve #N …" only: "Approve posting the question on #N?" is a decision.
+      const isMerge = x.pr && new RegExp(`^(merge|approve)\\s+(pr\\s+)?#${x.pr}\\b`, "i").test(text);
       // Only a merge item is done when its PR merges; another item may just mention the PR.
       if (isMerge && v && (v.state === "merged" || v.state === "closed")) continue;
       if (isMerge) {

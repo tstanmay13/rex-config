@@ -21,3 +21,10 @@ A reply slot rotates through orchestrator leads that need the user, with an orch
 - [ ] 3. Leads launch their own workers, including second-repo worktrees; merge detection through gh instead of "merged".
 - [ ] 4. macOS notification when a lead starts waiting.
 - [ ] 5. Pokémon strip: no autowrap on the last row, clear label rows, rescale positions on resize.
+
+## Incident monitor (proposed 2026-12-10, waiting on Tanmay)
+- [ ] Slack app with Socket Mode (Tanmay creates it from the manifest; tokens in Keychain, never in the repo)
+- [ ] tui/alerts-listener.js: Socket Mode client; message events from the configured channels -> rex send into the monitor pane
+- [ ] Monitor agent: own Rex session "incidents", private skill (channel names and paging rules stay out of this public repo)
+- [ ] Pad: an `incident` kind shown first in red, only for pages / real impact
+- [ ] Verify with a test post in a -dev alerts channel

@@ -102,3 +102,13 @@ test("a promotion a run already lists shows once, with its approval", () => {
   assert.deepEqual(items.map((x) => [x.pr, x.why]), [["9", "approved by reviewer"]]);
   assert.equal(waiting.length, 0);
 });
+
+test("a For you question that starts with Approve but isn't a PR approval stays a decision", () => {
+  const { items, waiting } = collect({
+    runs: [run],
+    forYou: { [run.run]: [fy("Approve posting the runner question as a PR comment on #106? — I'd post it there", "106")] },
+    verdicts: { 106: { state: "blocked", why: "needs engineering review" } },
+  });
+  assert.deepEqual(items.map((x) => x.kind), ["decide"]);
+  assert.deepEqual(waiting, []);
+});
