@@ -78,9 +78,16 @@ async function look() {
   const open = all.filter((r) => r.text && !/^\*\*Closed:\*\*/m.test(r.text) && !punted.has(r.run) && now - r.mtime < RECENT_S);
   const runs = open.map((r) => ({ run: r.run, state: r.path, ...(rexSession(r.text) ?? {}) }));
   const forYou = forYouByRun(open), review = reviewByRun(open);
+  // A run whose repo can't be found (no PR link in its state, worktrees gone) is most likely in
+  // the repo most runs are in.
+  const found = {};
+  for (const r of open) found[r.run] = await repoOf(r.text, r.run);
+  const counts = {};
+  for (const r of Object.values(found).filter(Boolean)) counts[r] = (counts[r] ?? 0) + 1;
+  const usual = Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
   const repoBySession = {};
   for (const r of open) {
-    const repo = await repoOf(r.text, r.run);
+    const repo = found[r.run] ?? usual;
     if (!repo) continue;
     const sid = rexSession(r.text)?.session_id;
     if (sid) repoBySession[sid] = repo;
@@ -94,11 +101,6 @@ async function look() {
   const scratchSession = scratch[0]?.session_id ?? null;
   const got = collect({ runs, forYou, review, verdicts, promos: Object.values(promosByRepo).flat(), scratch });
   const tickets = readLinks();
-  // A run whose repo can't be found (no PR link in its state, worktrees gone) is most likely in
-  // the repo most runs are in.
-  const counts = {};
-  for (const r of Object.values(repoBySession)) counts[r] = (counts[r] ?? 0) + 1;
-  const usual = Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
   for (const x of [...got.items, ...got.waiting]) {
     const repo = /github\.com\/([^/]+\/[^/]+)\/pull\//.exec(x.url ?? "")?.[1] ?? repoBySession[x.session_id] ?? (x.scratch ? null : usual);
     if (x.pr && !x.url && repo) x.url = `https://github.com/${repo}/pull/${x.pr}`;

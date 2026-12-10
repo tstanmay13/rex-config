@@ -59,3 +59,12 @@ test("links finds PR numbers and ticket ids, and linked wraps each once", () => 
   assert.equal(linked(x.text, l, (k, u) => `[${k}](${u})`), "Merge [#1234](https://github.com/o/r/pull/1234) after [ABC-12](https://t/ABC-12) (UTF-8, run-abc-12)");
   assert.deepEqual(links(x, {}), { "#1234": "https://github.com/o/r/pull/1234" });
 });
+
+test("an item that only mentions a merged PR stays; a merge item for it goes", () => {
+  const forYou = { [run.run]: [
+    { ask: "Start the promotion of #10 now? — I'd start it", pr: "10" },
+    { ask: "Merge #10 — the fix", pr: "10" },
+  ] };
+  const got = collect({ runs: [run], forYou, review: {}, verdicts: { 10: { state: "merged" } }, promos: [], scratch: [] });
+  assert.deepEqual(got.items.map((x) => x.text), ["Start the promotion of #10 now?"]);
+});

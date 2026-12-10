@@ -33,9 +33,10 @@ export function collect({ runs = [], forYou = {}, review = {}, verdicts = {}, pr
     const base = { run: short(r.run), state: r.state ?? null, session_id: r.session_id ?? null, lead: r.lead ?? null };
     for (const x of forYou[r.run] ?? []) {
       const v = x.pr ? verdicts[x.pr] : null;
-      if (v && (v.state === "merged" || v.state === "closed")) continue;
       const { text, advice } = splitAdvice(x.ask ?? "");
       const isMerge = x.pr && /^(merge|approve)\b/i.test(text);
+      // Only a merge item is done when its PR merges; another item may just mention the PR.
+      if (isMerge && v && (v.state === "merged" || v.state === "closed")) continue;
       if (isMerge) {
         if (seenPr.has(x.pr)) continue;
         seenPr.add(x.pr);
