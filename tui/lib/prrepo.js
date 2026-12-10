@@ -1,5 +1,5 @@
 // prrepo.js: which repo a bare "#N" in a run's state.md means. A run can span repos (a website
-// PR written "site#216" next to a bare "#22407" in the main repo), so the repo is found per PR:
+// PR written "site#216" next to a bare "#9407" in the main repo), so the repo is found per PR:
 // the candidate repos that have PR N, and of those the most recently created one (an old PR with
 // the same number elsewhere is almost never the one meant). Answers are cached: found ones for
 // good, misses for an hour (the number may not exist yet).

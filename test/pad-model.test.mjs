@@ -128,12 +128,12 @@ test("an Incident: line from a run is an incident and comes before everything el
 
 import { pick, reposNamed } from "../tui/lib/prrepo.js";
 test("a run spanning repos links each PR to its own repo", () => {
-  const x = { text: "Merge #22407 — opens the docs PR after site#216 lands", advice: "" };
-  const l = links(x, { repo: "o/site", prRepo: { 22407: "o/main" } });
-  assert.equal(l["#22407"], "https://github.com/o/main/pull/22407");
+  const x = { text: "Merge #9407 — opens the docs PR after site#216 lands", advice: "" };
+  const l = links(x, { repo: "o/site", prRepo: { 9407: "o/main" } });
+  assert.equal(l["#9407"], "https://github.com/o/main/pull/9407");
   assert.equal(l["site#216"], "https://github.com/o/site/pull/216");
   assert.equal(l["#216"], undefined); // the number inside site#216 isn't a bare ref
-  assert.equal(linked(x.text, l, (k, u) => `[${k}](${u})`), "Merge [#22407](https://github.com/o/main/pull/22407) — opens the docs PR after [site#216](https://github.com/o/site/pull/216) lands");
+  assert.equal(linked(x.text, l, (k, u) => `[${k}](${u})`), "Merge [#9407](https://github.com/o/main/pull/9407) — opens the docs PR after [site#216](https://github.com/o/site/pull/216) lands");
 });
 test("a bare PR number found in two repos means the newer PR", () => {
   assert.equal(pick([{ repo: "o/main", created: "2019-01-01T00:00:00Z" }, { repo: "o/site", created: "2026-12-08T00:00:00Z" }]), "o/site");
