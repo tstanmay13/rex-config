@@ -2,6 +2,7 @@
 // orchestrate run, and nothing else. Pure functions, no I/O.
 //
 // Items, in this order:
+//   incident  a "For you" line starting "Incident:" (the incident monitor: a page or real impact)
 //   decide  a "For you" line that asks a question ("Decide …", or ends in "?")
 //   do      any other "For you" line that isn't a PR you can merge
 //   merge   a PR GitHub says you can merge now (or once checks finish)
@@ -11,7 +12,7 @@
 // Numbers stay with an item while it is listed, so "2 yes" means the same item even if the pad
 // was rewritten in between. A new item takes the lowest free number.
 
-const KINDS = ["decide", "do", "merge", "promo", "answer"];
+const KINDS = ["incident", "decide", "do", "merge", "promo", "answer"];
 const short = (run) => run.replace(/^\d{4}-\d{2}-\d{2}-/, "");
 
 // A "For you" line's recommendation, written by the lead as "<question> — I'd <answer>".
@@ -49,7 +50,7 @@ export function collect({ runs = [], forYou = {}, review = {}, verdicts = {}, pr
         place(prRow(base, x, v, true));
         continue;
       }
-      items.push({ ...base, key: `f:${r.run}:${x.ask}`, kind: isQuestion(x.ask) ? "decide" : "do", text, advice, pr: x.pr ?? null, url: x.url ?? null, why: "" });
+      items.push({ ...base, key: `f:${r.run}:${x.ask}`, kind: /^incident:/i.test(text) ? "incident" : isQuestion(x.ask) ? "decide" : "do", text, advice, pr: x.pr ?? null, url: x.url ?? null, why: "" });
     }
     for (const x of review[r.run] ?? []) {
       // A blocker with no PR (a ticket, another team, a person) waits as the lead wrote it.

@@ -41,6 +41,8 @@ say "can-merge command (can the human merge a PR now, from GitHub's rules): ~/.l
 ln -sfn "$REPO/tui/can-merge.js" "$HOME/.local/bin/can-merge"
 say "sweep command (runs whose agents look lost, stuck or paused; daily runs it hourly): ~/.local/bin/sweep"
 ln -sfn "$REPO/tui/sweep.js" "$HOME/.local/bin/sweep"
+say "incidents command (build the incident monitor session; needs ~/.config/rex-config/incidents.json): ~/.local/bin/incidents"
+ln -sfn "$REPO/tui/incidents.js" "$HOME/.local/bin/incidents"
 
 say "daily skill (the conversation beside the pad): ~/.claude/skills/daily"
 mkdir -p "$HOME/.claude/skills"

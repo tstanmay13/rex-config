@@ -119,3 +119,9 @@ test("PR stat periods start today, on Monday and on the 1st", () => {
   assert.deepEqual(periods(new Date(2026, 11, 6, 9)).week, "2026-11-30"); // a Sunday belongs to the week that began Monday
   assert.equal(queries("acme", new Date(2026, 11, 10))[0].q, "author:@me org:acme is:pr is:merged merged:>=2026-12-10");
 });
+
+test("an Incident: line from a run is an incident and comes before everything else", () => {
+  const { items } = collect({ runs: [run], forYou: { [run.run]: [fy("Decide the split?"), fy("Incident: public API 5xx for two tenants since 14:02 — rollback recommended [I1]")] } });
+  assert.deepEqual(items.map((x) => x.kind), ["decide", "incident"]);
+  assert.deepEqual(number(items).items.map((x) => x.kind), ["incident", "decide"]);
+});

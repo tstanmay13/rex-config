@@ -71,6 +71,25 @@ Leads stay in their own run sessions. Rex's sidebar grouped by priority (Cmd-Shi
 
 The old workstation (`rex/workstation.lua`, which pulled leads into a slot beside daily) is no longer loaded. Its code stays for now and goes once the home has run for a week.
 
+### Incident monitor
+
+`incidents` builds a separate Rex session (not on home): a Claude Code pane that loads the
+`incident-monitor` skill (kept in a private skills repo, since it names channels), and a `watch`
+pane running `tui/alert-watch.js`. The watcher is a plain script: every 10 seconds it asks
+Datadog's monitor search which monitors matching a query are in Alert, and types one line into
+the monitor pane when one starts or stops alerting. Between alerts no model runs. The monitor
+investigates and writes only what needs you to `runs/incident-monitor/state.md`; the pad shows a
+For you line starting `Incident:` in red, above everything else.
+
+Setup: `~/.config/rex-config/incidents.json` with `query` (a Datadog monitor search such as
+`notification:slack-<channel>`), and optional `site`, `every_s`, `statuses`, `cwd`; and a
+Datadog API key and application key in the Keychain:
+
+```
+security add-generic-password -a "$USER" -s rex-config-datadog-api -w
+security add-generic-password -a "$USER" -s rex-config-datadog-app -w
+```
+
 ## Per-repo settings
 
 The worktree commands read git config from the `rex.`, `herdr.` and `cmux.` namespaces, in that order:

@@ -58,7 +58,7 @@ const C = { // Catppuccin Mocha, as the board
   sel: "\x1b[48;2;49;50;68m", bold: "\x1b[1m", off: "\x1b[0m",
 };
 // The number's colour says what kind of item it is; the text itself says what to do.
-const KIND = { decide: [C.peach], do: [C.yellow], merge: [C.green], promo: [C.mauve], answer: [C.blue] };
+const KIND = { incident: [C.red], decide: [C.peach], do: [C.yellow], merge: [C.green], promo: [C.mauve], answer: [C.blue] };
 const vis = (s) => [...s.replace(/\x1b\[[0-9;]*m|\x1b\]8;;[^\x1b]*\x1b\\/g, "")].length;
 function wrap(text, n, indent = "") {
   const out = [];
