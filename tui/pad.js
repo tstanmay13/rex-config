@@ -22,6 +22,7 @@ import { collect, number, fresh, markdown, links, linked, answered } from "./pad
 import { homedir } from "node:os";
 
 import { prStats } from "./lib/prstats.js";
+import { repoOfPr, reposNamed } from "./lib/prrepo.js";
 const POLL_MS = 5_000;
 const RECENT_S = 14 * 86400; // a run untouched this long is left off
 const P = (f) => join(stateHome(), f);
@@ -87,6 +88,19 @@ async function repoOf(text, run) {
 }
 
 const verdicts = {}, promosByRepo = {};
+// The repo each run's bare "#N" is in, looked up in the background (lib/prrepo.js); a lookup
+// that lands redraws the pad. Until then the run's own repo is used.
+const prRepos = {}, prPending = new Set();
+function prRepo(run, n, candidates) {
+  const k = `${run}#${n}`;
+  if (k in prRepos) return prRepos[k];
+  if (!prPending.has(k)) {
+    prPending.add(k);
+    repoOfPr(n, candidates).then((r) => { if (r) { prRepos[k] = r; soon(); } })
+      .catch(() => {}).finally(() => setTimeout(() => prPending.delete(k), 60_000));
+  }
+  return null;
+}
 async function look() {
   const all = await listRuns();
   const punted = loadPunted(all);
@@ -102,16 +116,22 @@ async function look() {
   const counts = {};
   for (const r of Object.values(found).filter(Boolean)) counts[r] = (counts[r] ?? 0) + 1;
   const usual = Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
-  statsSoon(usual?.split("/")[0]);
-  const repoBySession = {};
+  const owner = usual?.split("/")[0];
+  statsSoon(owner);
+  // Every repo any open run names: where a bare "#N" may be.
+  const named = Object.fromEntries(open.map((r) => [r.run, reposNamed(r.text, owner)]));
+  const everyRepo = [...new Set([...Object.values(found), ...Object.values(named).flat(), usual].filter(Boolean))];
+  const candidatesOf = (run) => [found[run] ?? usual, ...(named[run] ?? []), ...everyRepo];
+  const repoBySession = {}, runRepo = {};
   for (const r of open) {
     const repo = found[r.run] ?? usual;
     if (!repo) continue;
+    runRepo[r.run] = repo;
     const sid = rexSession(r.text)?.session_id;
     if (sid) repoBySession[sid] = repo;
     const prs = [...(forYou[r.run] ?? []), ...(review[r.run] ?? [])].map((x) => x.pr).filter(Boolean);
     // A verdict that changes redraws at once instead of waiting for the next pass.
-    for (const pr of new Set(prs)) mergeVerdict(repo, pr).then((v) => {
+    for (const pr of new Set(prs)) mergeVerdict(prRepo(r.run, pr, candidatesOf(r.run)) ?? repo, pr).then((v) => {
       if (!v) return;
       const changed = verdicts[pr]?.state !== v.state || verdicts[pr]?.why !== v.why;
       verdicts[pr] = v;
@@ -127,9 +147,12 @@ async function look() {
   const got = collect({ runs, forYou, review, verdicts, promos: Object.values(promosByRepo).flat(), asked });
   const tickets = readLinks();
   for (const x of [...got.items, ...got.waiting, ...got.working]) {
-    const repo = /github\.com\/([^/]+\/[^/]+)\/pull\//.exec(x.url ?? "")?.[1] ?? repoBySession[x.session_id] ?? usual;
-    if (x.pr && !x.url && repo) x.url = `https://github.com/${repo}/pull/${x.pr}`;
-    x.links = links(x, { repo, tickets });
+    const repo = /github\.com\/([^/]+\/[^/]+)\/pull\//.exec(x.url ?? "")?.[1] ?? runRepo[x.run] ?? repoBySession[x.session_id] ?? usual;
+    const prRepo_ = {};
+    const bare = [x.pr, ...[x.text, x.advice].filter(Boolean).join(" ").matchAll(/(?<![\w/-])#(\d{2,})\b/g)].map((m) => (Array.isArray(m) ? m[1] : m)).filter(Boolean);
+    for (const n of new Set(bare.map(String))) { const r = x.run && prRepo(x.run, n, candidatesOf(x.run)); if (r) prRepo_[n] = r; }
+    if (x.pr && !x.url && (prRepo_[x.pr] ?? repo)) x.url = `https://github.com/${prRepo_[x.pr] ?? repo}/pull/${x.pr}`;
+    x.links = links(x, { repo, tickets, prRepo: prRepo_ });
   }
   return got;
 }

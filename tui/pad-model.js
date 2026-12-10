@@ -132,12 +132,21 @@ export function markdown({ items, waiting, sent = [], working = [] }, at) {
 }
 
 // Links for the PR numbers and ticket ids an item mentions: { "#123": url, "ABC-12": url }.
-// `repo` is "owner/name" (or null); `tickets` is { url: "...{id}...", teams?: ["ABC"] } from the
+// `repo` is the run's "owner/name" (or null); `tickets` is { url: "...{id}...", teams?: ["ABC"] } from the
 // local links.json, so no tracker address lives in this repo.
-export function links(x, { repo, tickets } = {}) {
+// A bare "#N" goes to prRepo[N] when known (the run can span repos), else to `repo`; a ref that
+// names its repo ("name#N", "owner/name#N") goes there, with `owner` for a bare name.
+export function links(x, { repo, tickets, prRepo = {} } = {}) {
   const out = {};
   const s = [x.text, x.advice].filter(Boolean).join(" ");
-  if (repo) for (const [, n] of s.matchAll(/#(\d{2,})\b/g)) out[`#${n}`] = `https://github.com/${repo}/pull/${n}`;
+  const owner = repo?.split("/")[0];
+  for (const [, n] of s.matchAll(/(?<![\w/-])#(\d{2,})\b/g)) {
+    const r = prRepo[n] ?? repo;
+    if (r) out[`#${n}`] = `https://github.com/${r}/pull/${n}`;
+  }
+  for (const [ref, o, name, n] of s.matchAll(/(?<![\w./-])(?:([\w.-]+)\/)?([A-Za-z][\w.-]*)#(\d+)\b/g)) {
+    if (o || owner) out[ref] = `https://github.com/${o ?? owner}/${name}/pull/${n}`;
+  }
   if (x.pr && x.url) out[`#${x.pr}`] = x.url;
   if (tickets?.url) {
     for (const [id, team] of s.matchAll(/\b([A-Z]{2,})-\d+\b/g)) {
