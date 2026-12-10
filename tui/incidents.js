@@ -45,7 +45,7 @@ const statePath = join(runDir, "state.md");
 const rexLine = `**Rex session:** ${LABEL} (${S}) · lead ${monitor}`;
 mkdirSync(runDir, { recursive: true });
 if (!existsSync(statePath)) {
-  writeFileSync(statePath, `# State\n\n${rexLine}\n**Last alert:** none yet\n\n## For you\n\n## Incidents\n\n## Noisy monitors\n`);
+  writeFileSync(statePath, `# State\n\n${rexLine}\n**Last alert:** none yet\n\n## For you\n\n## Asked by you\n\n## Waiting on others\n\n## Incidents\n\n## Noisy monitors\n\n## Units\n\n## Workers\n`);
 } else {
   const text = readFileSync(statePath, "utf8");
   const next = /^\*\*Rex session:\*\*.*$/m.test(text) ? text.replace(/^\*\*Rex session:\*\*.*$/m, rexLine) : text.replace(/^# State\n/, `# State\n\n${rexLine}\n`);
