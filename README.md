@@ -64,6 +64,8 @@ Leads stay in their own run sessions. Rex's sidebar grouped by priority (Cmd-Shi
 
 **Scratch.** A one-off question ("why did this alert fire?") goes to its own tab in the `scratch` session with its own Claude, so it never fills daily's context: Cmd-Shift-A, or `scratch "question" [--cwd DIR]`, or ask daily. The scratch agent records a one-line answer with `scratch answer ID "…"`, which shows on the pad. `scratch done ID` closes the tab; a tab answered more than 4 hours ago closes by itself, and at most 5 can be open. `scratch ls` lists them.
 
+**Who can merge.** `can-merge <PR>` prints GitHub's answer: `merge` (you can merge, bypassing any rule you're allowed to), `checks` (checks still running) or `blocked` (a rule you can't bypass, a conflict, failing checks). The pad, the board and the leads all use this one verdict, so a run never decides for itself that a PR needs someone else's review.
+
 **Orchestrate runs** are one tab each: the lead on the left and its workers as panes beside it (orchestrate 0.2.2+), so the sidebar has one row per run. They write everything for you in `## For you` before any message, and punt with a `**Punted:** <why>` line, which the pad and board both honour.
 
 The old workstation (`rex/workstation.lua`, which pulled leads into a slot beside daily) is no longer loaded. Its code stays for now and goes once the home has run for a week.

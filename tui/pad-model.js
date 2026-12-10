@@ -31,6 +31,7 @@ export const isQuestion = (text = "") => /^decide\b/i.test(text) || /\?\s*(\[[^\
 // Work you handed out (asked, and scratch questions still working) goes in `working`.
 export function collect({ runs = [], forYou = {}, review = {}, verdicts = {}, promos = [], scratch = [], asked = {} }) {
   const items = [], waiting = [], working = [], seenPr = new Set();
+  const place = ([where, row]) => (where === "items" ? items : waiting).push(row);
   for (const r of runs) {
     const base = { run: short(r.run), state: r.state ?? null, session_id: r.session_id ?? null, lead: r.lead ?? null };
     for (const line of asked[r.run] ?? []) {
@@ -46,8 +47,7 @@ export function collect({ runs = [], forYou = {}, review = {}, verdicts = {}, pr
       if (isMerge) {
         if (seenPr.has(x.pr)) continue;
         seenPr.add(x.pr);
-        if (v?.state === "blocked") { waiting.push({ ...base, key: `pr:${x.pr}`, pr: x.pr, url: x.url, text: `#${x.pr} ${v.why}` }); continue; }
-        items.push({ ...base, key: `pr:${x.pr}`, kind: "merge", text: tidyMerge(text, x.pr), advice: "", pr: x.pr, url: x.url, why: v?.state === "checks" ? "once checks finish" : "" });
+        place(prRow(base, x, v, true));
         continue;
       }
       items.push({ ...base, key: `f:${r.run}:${x.ask}`, kind: isQuestion(x.ask) ? "decide" : "do", text, advice, pr: x.pr ?? null, url: x.url ?? null, why: "" });
@@ -59,8 +59,7 @@ export function collect({ runs = [], forYou = {}, review = {}, verdicts = {}, pr
       const v = verdicts[x.pr];
       if (v && (v.state === "merged" || v.state === "closed")) continue;
       seenPr.add(x.pr);
-      if (v && v.state !== "blocked") { items.push({ ...base, key: `pr:${x.pr}`, kind: "merge", text: `Merge #${x.pr} ${tidy(x.ask, x.pr)}`.trim(), advice: "", pr: x.pr, url: x.url, why: v.state === "checks" ? "once checks finish" : "" }); continue; }
-      waiting.push({ ...base, key: `pr:${x.pr}`, pr: x.pr, url: x.url, text: `#${x.pr} ${v?.why ?? tidy(x.ask, x.pr)}` });
+      place(prRow(base, x, v, false));
     }
   }
   for (const p of promos) {
@@ -78,6 +77,19 @@ export function collect({ runs = [], forYou = {}, review = {}, verdicts = {}, pr
     else working.push({ key: `s:${s.id}`, run: "scratch", scratch: s.id, text: s.question, status: "working" });
   }
   return { items, waiting, working };
+}
+
+// Where a PR goes, decided by GitHub's verdict (tui/lib/merge.js), never by what the run wrote
+// about reviews: you can merge → for you; checks still running or a rule you can't bypass → waiting
+// on others. Without a verdict yet, the run's own list stands (`mine`: it was under For you).
+function prRow(base, x, v, mine) {
+  const what = tidy(x.ask, x.pr).split(/\s+[—–]\s+/)[0];
+  const row = { ...base, key: `pr:${x.pr}`, pr: x.pr, url: x.url ?? null };
+  if (v?.state === "merge") return ["items", { ...row, kind: "merge", text: `Merge #${x.pr} ${what}`.trim(), advice: "", why: mine ? "" : "GitHub lets you merge it" }];
+  const label = `#${x.pr}${what ? ` ${what}` : ""}`;
+  if (v?.state === "checks") return ["waiting", { ...row, text: `${label} — checks running` }];
+  if (v?.state === "blocked") return ["waiting", { ...row, text: `${label} — ${v.why}` }];
+  return mine ? ["items", { ...row, kind: "merge", text: tidyMerge(x.ask, x.pr), advice: "", why: "" }] : ["waiting", { ...row, text: `#${x.pr} ${tidy(x.ask, x.pr)}` }];
 }
 
 const tidy = (ask = "", pr) => ask.replace(new RegExp(`^.*?#${pr}\\s*(?:[—–-]\\s*)?`), "").replace(/\s*\[[^\]]+\]\s*$/, "").trim();

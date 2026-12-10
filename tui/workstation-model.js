@@ -223,7 +223,7 @@ export function prSections(prs = { ready: [], review: [] }, verdicts = {}, skip 
     seen.add(x.pr);
     const v = verdicts[x.pr] ?? null;
     if (v && (v.state === "merged" || v.state === "closed")) continue;
-    const ok = v ? v.state !== "blocked" : x.kind === "ready";
+    const ok = v ? v.state === "merge" : x.kind === "ready"; // checks still running: not yours yet
     (ok ? mine : blocked).push({ ...x, kind: ok ? "ready" : "review", verdict: v });
   }
   return { mine, blocked };

@@ -38,6 +38,8 @@ say "scratch command (one-off questions in their own tab): ~/.local/bin/scratch"
 ln -sfn "$REPO/tui/scratch.js" "$HOME/.local/bin/scratch"
 say "pad command (daily marks an item answered): ~/.local/bin/pad"
 ln -sfn "$REPO/tui/pad.js" "$HOME/.local/bin/pad"
+say "can-merge command (can the human merge a PR now, from GitHub's rules): ~/.local/bin/can-merge"
+ln -sfn "$REPO/tui/can-merge.js" "$HOME/.local/bin/can-merge"
 
 say "daily skill (the conversation beside the pad): ~/.claude/skills/daily"
 mkdir -p "$HOME/.claude/skills"

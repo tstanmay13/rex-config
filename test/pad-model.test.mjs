@@ -22,8 +22,17 @@ test("GitHub decides whether a PR is yours to merge; merged ones drop off", () =
     review: { [run.run]: [{ pr: "104", ask: "#104 needs review", url: null }] },
     verdicts: { 101: { state: "merge" }, 102: { state: "blocked", why: "needs engineering review" }, 103: { state: "merged" }, 104: { state: "checks" } },
   });
-  assert.deepEqual(items.map((x) => [x.kind, x.pr, x.why]), [["merge", "101", ""], ["merge", "104", "once checks finish"]]);
-  assert.deepEqual(waiting.map((x) => x.text), ["#102 needs engineering review"]);
+  assert.deepEqual(items.map((x) => [x.kind, x.pr, x.text]), [["merge", "101", "Merge #101 auth fix"]]);
+  assert.deepEqual(waiting.map((x) => x.text), ["#102 — needs engineering review", "#104 needs review — checks running"]);
+});
+
+test("a PR the run says needs someone's review is yours when GitHub lets you merge it", () => {
+  const { items } = collect({
+    runs: [run],
+    review: { [run.run]: [{ pr: "105", ask: "#105 knowledge tools — code owner and UI team, required (not requested yet)" }] },
+    verdicts: { 105: { state: "merge" } },
+  });
+  assert.deepEqual(items.map((x) => [x.text, x.why]), [["Merge #105 knowledge tools", "GitHub lets you merge it"]]);
 });
 
 test("approved promotions and answered scratch questions are for you; open questions are work in progress", () => {
