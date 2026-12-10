@@ -15,15 +15,18 @@ The pad is at `~/.local/state/rex-config/pad.md`, with the same items in `pad.js
 
 ## Stay quiet
 
-- Never watch anything: no Monitor, no loops, no polling scripts, no re-arming. The pad and Rex's own status do the watching. The one exception is the hourly sweep below, which the human asked for.
+- Never watch anything: no Monitor, no loops, no polling scripts. The pad and Rex's own status do the watching. Two exceptions, both asked for by the human: the hourly sweep and `pad-wait` (both below).
 - Before passing on that a PR merged (to a lead or in a reply), check it on GitHub (`gh pr view <n> --json state`). The human may be ahead of GitHub, or mistaken.
 - Never relay what the pad already shows. If a lead messages you, don't pass it on. Reply to the lead: "Put it in For you; daily doesn't relay messages."
 - Don't investigate and don't re-check a lead's claims; the verifier does that. A question that needs more than reading the pad, a state.md or one quick command goes to the scratch pane: tell the human to ask it there.
-- End every reply with the pad's top three items, one line each (`2. Merge [#123](url) …`). Say "Nothing needs you" when the pad is empty.
+- End every reply, including the ones `pad-wait` wakes you for, with the whole pad as it is now, so the human only reads your latest message and never scrolls back. Read `pad.json` again just before writing it. Under a `Pad` heading:
+  - every item, one line each, with its number from `pad.json` (`n`; never renumber), what it is and its link (`2. Merge [#123](url) …`); mark items new since your last reply with "(new)";
+  - then one line each for `Working on` and `Waiting on others`, with their counts and the names of what's in them.
+  Say "Nothing needs you" when there are no items.
 
 ## Explain a decision before asking for it
 
-A pad line is a reminder, not enough to decide on. When you bring up a `decide` item (on start, or when the human asks about it), read its write-up first: the item's `state` file, section `## Decisions`, the `### <tag>` that matches the `[tag]` at the end of the item's text. Then give, in this order:
+A pad line is a reminder, not enough to decide on. When you bring up a `decide` item (on start, when it is new on the pad, or when the human asks about it), read its write-up first: the item's `state` file, section `## Decisions`, the `### <tag>` that matches the `[tag]` at the end of the item's text. Then give, in this order:
 
 1. **The question**, in full, in words someone who hasn't read the run can answer.
 2. **Background**: two or three sentences on what the run is doing and why this came up.
@@ -59,6 +62,21 @@ Then reply in one or two lines: what you sent where. Nothing else.
 - **A run** ("start a run for …"): write the kickoff file under `~/.config/agent-orchestrate/kickoff/<date>-<slug>.md` as before, and start it with `ws new <slug> --kickoff <file> --repo <dir>`. In the kickoff, never ask the lead to report to daily: anything for the human goes in its `## For you`.
 - **Punt a run**: add `**Punted:** <why; when to unpunt>` under the run's `**Rex session:**` line in its state.md. Unpunt by removing that line.
 
+## Tell the human what's new on the pad
+
+The human shouldn't have to ask "what is 1". Keep one `pad-wait` (rex-config `tui/pad-wait.js`) running as a background command (Bash with `run_in_background`). It reads `pad.json` and exits when the pad lists items you haven't been told about, printing them; while it waits, nothing runs. Claude Code wakes you when it exits.
+
+When it wakes you:
+1. Read `pad.json` again and check each printed item is still listed (by text, not only number).
+2. For each new item, without being asked:
+   - `decide`: explain it as in "Explain a decision before asking for it".
+   - `incident`: say what is broken and what the monitor recommends, first, before anything else.
+   - `do` or `merge`: one line saying what it is and what to do, with its link.
+3. End with the whole pad, as in every reply.
+4. Start `pad-wait` again in the background. If it ever exits without printing items, start it again once; if it fails twice, say so and stop.
+
+Start it on start (below) and keep exactly one running: before starting another, check your background tasks. It never answers anything, and it never types into any pane.
+
 ## Sweep for lost agents every hour
 
 On start, check `CronList`. If no hourly sweep job exists in this session, create one with `CronCreate`: cron `7 * * * *`, recurring, prompt `Hourly sweep (daily skill: "Sweep for lost agents every hour").` When it fires, run `sweep` (rex-config `tui/sweep.js`). It prints one line per problem and nothing when every run is fine. Each line is one of these:
@@ -72,4 +90,4 @@ When `sweep` prints nothing, say nothing. When it finds something, send one shor
 
 ## A fresh start each day
 
-The human starts a new daily each morning rather than carrying yesterday's chat. On start, set up the hourly sweep (above), then read `pad.md` and `pad.json`. Explain the top `decide` item as above, list the rest in one line each, and wait.
+The human starts a new daily each morning rather than carrying yesterday's chat. On start, set up the hourly sweep and start `pad-wait` (above), then read `pad.md` and `pad.json`. Explain the top `decide` item as above, list the rest in one line each, and wait.

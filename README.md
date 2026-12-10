@@ -71,6 +71,10 @@ Leads stay in their own run sessions. Rex's sidebar grouped by priority (Cmd-Shi
 
 The old workstation (`rex/workstation.lua`, which pulled leads into a slot beside daily) is no longer loaded. Its code stays for now and goes once the home has run for a week.
 
+Daily keeps one `pad-wait` (`tui/pad-wait.js`) running as a background command. It reads
+`pad.json` every 5 seconds and exits when the pad lists items daily hasn't told you about, which
+wakes daily to explain them without being asked; it doesn't type into daily's pane.
+
 ### Incident monitor
 
 `incidents` builds a separate Rex session (not on home): a Claude Code pane that loads the
