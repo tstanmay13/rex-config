@@ -21,6 +21,7 @@ check "only home and text keys are ours" bash -c "[ \$(rex keymap 2>/dev/null | 
 check "agent skill installed" bash -c "rex skill status | grep -A2 'Claude Code' | grep -q 'skill  current'"
 check "pad command linked" bash -c "[ \"\$(readlink \$HOME/.local/bin/pad)\" = '$REPO/tui/pad.js' ]"
 check "can-merge command linked" bash -c "[ \"\$(readlink \$HOME/.local/bin/can-merge)\" = '$REPO/tui/can-merge.js' ]"
+check "sweep command linked" bash -c "[ \"\$(readlink \$HOME/.local/bin/sweep)\" = '$REPO/tui/sweep.js' ]"
 check "daily skill linked" bash -c "[ \"\$(readlink \$HOME/.claude/skills/daily)\" = '$REPO/skills/daily' ]"
 check "old notifier gone" bash -c "! launchctl print gui/\$(id -u)/com.rexconfig.notifier >/dev/null 2>&1"
 

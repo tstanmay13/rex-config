@@ -39,6 +39,8 @@ say "pad command (daily marks an item answered): ~/.local/bin/pad"
 ln -sfn "$REPO/tui/pad.js" "$HOME/.local/bin/pad"
 say "can-merge command (can the human merge a PR now, from GitHub's rules): ~/.local/bin/can-merge"
 ln -sfn "$REPO/tui/can-merge.js" "$HOME/.local/bin/can-merge"
+say "sweep command (runs whose agents look lost, stuck or paused; daily runs it hourly): ~/.local/bin/sweep"
+ln -sfn "$REPO/tui/sweep.js" "$HOME/.local/bin/sweep"
 
 say "daily skill (the conversation beside the pad): ~/.claude/skills/daily"
 mkdir -p "$HOME/.claude/skills"
