@@ -26,3 +26,14 @@ test("a re-trigger of a monitor still alerting is new, not a recovery", () => {
   assert.equal(b.fired.length, 1);
   assert.deepEqual(b.recovered, []);
 });
+
+test("a muted monitor wakes no one, isn't a recovery when muted mid-alert, and is new when unmuted", () => {
+  const forever = 9223372036854775807;
+  assert.deepEqual(newAlerts(null, [m(3, 100, { muted_until_ts: forever })]).fired, []);
+  const a = newAlerts(null, [m(4, 100)]);
+  const b = newAlerts(a.seen, [m(4, 100, { muted_until_ts: forever })]);
+  assert.deepEqual([b.fired, b.recovered], [[], []]);
+  const c = newAlerts(b.seen, [m(4, 100, { muted_until_ts: null })]);
+  assert.equal(c.fired.length, 1);
+  assert.deepEqual(newAlerts(null, [m(5, 100, { muted_until_ts: 1 })]).fired.length, 1); // a mute that has ended
+});

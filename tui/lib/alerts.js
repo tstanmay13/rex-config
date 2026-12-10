@@ -9,12 +9,18 @@ export function describe(m, app) {
   return `${m.name} — ${m.status}${tags ? ` · ${tags}` : ""} · ${app}/monitors/${m.id} (monitor ${m.id})`;
 }
 
-export function newAlerts(before, now, app = "https://app.datadoghq.com") {
+// A muted monitor (muted_until_ts in the future; Datadog uses the largest int64 for "indefinitely")
+// wakes no one.
+export const muted = (m, nowMs = Date.now()) => m.muted_until_ts != null && m.muted_until_ts * 1000 > nowMs;
+
+// now: the monitors alerting this pass, muted ones included. A muted one is neither reported
+// nor counted as recovered; unmuted while still alerting, it is reported as new.
+export function newAlerts(before, now, app = "https://app.datadoghq.com", nowMs = Date.now()) {
   const seen = {};
-  for (const m of now) seen[keyOf(m)] = describe(m, app);
+  for (const m of now) if (!muted(m, nowMs)) seen[keyOf(m)] = describe(m, app);
   const prev = before ?? {};
   const fired = Object.keys(seen).filter((k) => !(k in prev)).map((k) => seen[k]);
-  const stillIds = new Set(now.map((m) => String(m.id)));
+  const stillIds = new Set(now.map((m) => String(m.id))); // alerting, muted or not
   const recovered = Object.keys(prev).filter((k) => !(k in seen) && !stillIds.has(k.split(":")[0])).map((k) => prev[k]);
   return { fired, recovered, seen };
 }
