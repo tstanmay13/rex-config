@@ -88,3 +88,10 @@ test("a blocker without a PR still waits on others", () => {
   const { waiting } = collect({ runs: [run], review: { [run.run]: [{ ask: "TKT-1 vendor access — IT, asked Monday", pr: null }] } });
   assert.deepEqual(waiting.map((x) => x.text), ["TKT-1 vendor access — IT, asked Monday"]);
 });
+
+test("a promotion a run already lists shows once, with its approval", () => {
+  const forYou = { [run.run]: [{ ask: "Merge #9 auth to prod — needs an approval", pr: "9" }] };
+  const { items, waiting } = collect({ runs: [run], forYou, verdicts: { 9: { state: "merge" } }, promos: [{ pr: 9, what: "auth", state: "approved", approvedBy: "reviewer" }] });
+  assert.deepEqual(items.map((x) => [x.pr, x.why]), [["9", "approved by reviewer"]]);
+  assert.equal(waiting.length, 0);
+});

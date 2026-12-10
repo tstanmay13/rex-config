@@ -64,6 +64,12 @@ export function collect({ runs = [], forYou = {}, review = {}, verdicts = {}, pr
     }
   }
   for (const p of promos) {
+    // A run already lists this promotion: keep its item (it has the context), noting an approval.
+    if (seenPr.has(String(p.pr))) {
+      const mine = items.find((x) => String(x.pr) === String(p.pr));
+      if (mine && p.state === "approved") mine.why = `approved by ${p.approvedBy}`;
+      continue;
+    }
     if (p.state === "approved") items.push({ key: `promo:${p.pr}`, kind: "promo", run: "promotion", text: `Merge promotion #${p.pr} ${p.what}`, advice: "", pr: p.pr, url: p.url, why: `approved by ${p.approvedBy}` });
     else waiting.push({ key: `promo:${p.pr}`, run: "promotion", pr: p.pr, url: p.url, text: `#${p.pr} ${p.what} ${p.state === "draft" ? "draft" : "no approval yet"}` });
   }
