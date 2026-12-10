@@ -21,6 +21,7 @@ import { stateHome, exec } from "./lib/host.js";
 import { collect, number, fresh, markdown, links, linked, answered } from "./pad-model.js";
 import { homedir } from "node:os";
 
+import { prStats } from "./lib/prstats.js";
 const POLL_MS = 5_000;
 const RECENT_S = 14 * 86400; // a run untouched this long is left off
 const P = (f) => join(stateHome(), f);
@@ -101,6 +102,7 @@ async function look() {
   const counts = {};
   for (const r of Object.values(found).filter(Boolean)) counts[r] = (counts[r] ?? 0) + 1;
   const usual = Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  statsSoon(usual?.split("/")[0]);
   const repoBySession = {};
   for (const r of open) {
     const repo = found[r.run] ?? usual;
@@ -156,6 +158,23 @@ function status(items, isNew) {
 // ---------- drawing ----------
 const ui = { items: [], waiting: [], sent: [], working: [], sel: 0, note: "", at: "", lineMap: {} };
 const selectable = () => [...ui.items, ...ui.waiting];
+// Your PR counts in the org of the repo most runs are in: refreshed every 15 minutes, in the
+// background, and kept in pad-stats.json so a restart shows the last counts at once.
+const STATS_MS = 15 * 60_000;
+let stats = readJson("pad-stats.json", null), statsBusy = false;
+function statsSoon(owner) {
+  if (!owner || statsBusy || (stats?.owner === owner && Date.now() - stats.at < STATS_MS)) return;
+  statsBusy = true;
+  prStats(owner).then((got) => {
+    if (got) { stats = { ...got, owner }; writeAtomic("pad-stats.json", JSON.stringify(stats)); render(); }
+  }).catch((e) => log("PR stats failed:", e.message)).finally(() => { statsBusy = false; });
+}
+function statsLine() {
+  if (!stats) return null;
+  const row = (k) => `${stats[k].today} today · ${stats[k].week} week · ${stats[k].month} month · ${stats[k].all} all`;
+  return `${C.dim}Your PRs  ${C.off}${C.green}merged${C.off}${C.dim} ${row("merged")}   ${C.off}${C.blue}opened${C.off}${C.dim} ${row("opened")}${C.off}`;
+}
+
 function render() {
   const cols = process.stdout.columns || 60, rows = process.stdout.rows || 30;
   const out = [], map = {};
@@ -194,10 +213,11 @@ function render() {
     });
   }
   const foot = `${C.dim}${ui.note || "⏎ open · r refresh · answer in daily: \"2 yes\""}${C.off}`;
-  const body = out.slice(0, Math.max(1, rows - 2));
+  const stat = statsLine();
+  const body = out.slice(0, Math.max(1, rows - (stat ? 3 : 2)));
   if (out.length > body.length) body[body.length - 1] = `${C.dim}  … ${out.length - body.length + 1} more lines in pad.md${C.off}`;
   ui.lineMap = map;
-  process.stdout.write("\x1b[H" + body.map((l) => l + "\x1b[K").join("\r\n") + "\x1b[J" + `\x1b[${rows};1H${foot}\x1b[K`);
+  process.stdout.write("\x1b[H" + body.map((l) => l + "\x1b[K").join("\r\n") + "\x1b[J" + (stat ? `\x1b[${rows - 1};1H${stat}\x1b[K` : "") + `\x1b[${rows};1H${foot}\x1b[K`);
 }
 
 // ---------- acting on an item ----------

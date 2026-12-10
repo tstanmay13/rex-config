@@ -112,3 +112,10 @@ test("a For you question that starts with Approve but isn't a PR approval stays 
   assert.deepEqual(items.map((x) => x.kind), ["decide"]);
   assert.deepEqual(waiting, []);
 });
+
+import { periods, queries } from "../tui/lib/prstats.js";
+test("PR stat periods start today, on Monday and on the 1st", () => {
+  assert.deepEqual(periods(new Date(2026, 11, 10, 15)), { today: "2026-12-10", week: "2026-12-07", month: "2026-12-01", all: null });
+  assert.deepEqual(periods(new Date(2026, 11, 6, 9)).week, "2026-11-30"); // a Sunday belongs to the week that began Monday
+  assert.equal(queries("acme", new Date(2026, 11, 10))[0].q, "author:@me org:acme is:pr is:merged merged:>=2026-12-10");
+});
