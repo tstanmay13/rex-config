@@ -11,7 +11,7 @@
 // Runs as the "watch" pane of the "incidents" session (tui/incidents.js builds it).
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { homedir } from "node:os";
+import { homedir, userInfo } from "node:os";
 import { exec, stateHome } from "./lib/host.js";
 import { newAlerts } from "./lib/alerts.js";
 
@@ -22,7 +22,7 @@ const say = (s) => process.stdout.write(`${new Date().toLocaleTimeString()}  ${s
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function key(service) {
-  const r = await exec("security", ["find-generic-password", "-a", process.env.USER, "-s", service, "-w"]);
+  const r = await exec("security", ["find-generic-password", "-a", userInfo().username, "-s", service, "-w"]);
   return r.code === 0 ? r.stdout.trim() : null;
 }
 
