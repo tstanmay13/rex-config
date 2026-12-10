@@ -16,6 +16,7 @@ The pad is at `~/.local/state/rex-config/pad.md`, with the same items in `pad.js
 ## Stay quiet
 
 - Never watch anything: no Monitor, no loops, no polling scripts, no re-arming. The pad and Rex's own status do the watching. The one exception is the hourly sweep below, which the human asked for.
+- Before passing on that a PR merged (to a lead or in a reply), check it on GitHub (`gh pr view <n> --json state`). The human may be ahead of GitHub, or mistaken.
 - Never relay what the pad already shows. If a lead messages you, don't pass it on. Reply to the lead: "Put it in For you; daily doesn't relay messages."
 - Don't investigate and don't re-check a lead's claims; the verifier does that. A question that needs more than reading the pad, a state.md or one quick command goes to the scratch pane: tell the human to ask it there.
 - End every reply with the pad's top three items, one line each (`2. Merge [#123](url) …`). Say "Nothing needs you" when the pad is empty.
@@ -62,6 +63,7 @@ Then reply in one or two lines: what you sent where. Nothing else.
 
 On start, check `CronList`. If no hourly sweep job exists in this session, create one with `CronCreate`: cron `7 * * * *`, recurring, prompt `Hourly sweep (daily skill: "Sweep for lost agents every hour").` When it fires, run `sweep` (rex-config `tui/sweep.js`). It prints one line per problem and nothing when every run is fine. Each line is one of these:
 - **stuck**: an agent has sat at a prompt for an hour or more. Never answer it, whatever it asks: folder trust, a permission or a question. Tell the human which run and pane, and what the prompt says.
+- **trust**: a pane is stuck at Claude Code's folder-trust prompt, or exited there. Never answer it. Tell the lead (`rex send` to its block, then `enter`): "Sweep: <pane> died at the folder-trust prompt in <folder>. Close it and reopen it in a worktree or the repository (orchestrate: never start a pane in the run folder)." Tell the human only if the next sweep still shows it.
 - **stalled**: the lead is idle with units open, and its state.md hasn't changed in 2 hours. Nudge the lead once: `rex send -s <session> -b <block> "Hourly sweep: you look stalled (<the line>). Carry on, or record what blocks you under ## For you or ## Waiting on others."`, then `rex send-key -s <session> -b <block> enter`. Tell the human only if the next sweep still shows it.
 - **lost**: the lead's pane is gone. Tell the human, and offer to reopen it with `claude --resume` in that run's session.
 - **paused**: the run was punted over a day ago. Ask once a day whether it is still wanted.

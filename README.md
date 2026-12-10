@@ -65,7 +65,7 @@ Leads stay in their own run sessions. Rex's sidebar grouped by priority (Cmd-Shi
 
 **Who can merge.** `can-merge <PR>` prints GitHub's answer: `merge` (you can merge, bypassing any rule you're allowed to), `checks` (checks still running) or `blocked` (a rule you can't bypass, a conflict, failing checks). The pad, the board and the leads all use this one verdict, so a run never decides for itself that a PR needs someone else's review.
 
-**Lost agents.** `sweep` lists open runs whose lead pane is gone, whose agents have sat at a prompt since the last sweep (it reads the screen to confirm), whose lead has been idle for 2 hours with units open, or that were punted over a day ago. Daily runs it every hour, nudges stalled leads and tells you the rest. It never answers a prompt.
+**Lost agents.** `sweep` lists open runs whose lead pane is gone, which have a pane stuck at Claude Code's folder-trust prompt (flagged at once: nobody answers it), whose agents have sat at a prompt since the last sweep (it reads the screen to confirm), whose lead has been idle for 2 hours with units open, or that were punted over a day ago. Daily runs it every hour, nudges stalled leads and tells you the rest. It never answers a prompt.
 
 **Orchestrate runs** are one tab each: the lead on the left and its workers as panes beside it (orchestrate 0.2.2+), so the sidebar has one row per run. They write everything for you in `## For you` before any message, and punt with a `**Punted:** <why>` line, which the pad and board both honour.
 

@@ -5,6 +5,8 @@
 //   lost     the run's lead pane is gone
 //   stuck    an agent of the run was waiting on a prompt at this sweep and the one before
 //            (so for an hour or more, when daily sweeps hourly)
+//   trust    a pane sits at Claude Code's folder-trust prompt, or exited because it wasn't
+//            answered. Flagged on first sight: nobody answers it, so it never clears itself.
 //   stalled  the lead is idle, units are still open, and state.md hasn't changed in 2 hours
 //   paused   the run was punted more than a day ago: still wanted?
 // The last sweep's statuses live in <state>/sweep.json, to tell a long wait from a short one.
@@ -42,10 +44,20 @@ for (const r of runs) {
     if (now - r.mtime > PAUSE_MS) add("paused", `punted ${ago(now - r.mtime)} ago: ${punted[1].trim().slice(0, 100)}`);
     continue;
   }
+  // Every pane, Claude or not: a pane that exited at the trust prompt runs no agent any more.
+  const panes = JSON.parse((await exec("rex", ["block", "ls", "-s", session, "--json"])).stdout || "{}").blocks ?? [];
+  for (const b of panes) {
+    const screen = (await exec("rex", ["capture", "-s", session, "-b", b.block_id])).stdout;
+    if (!/folder isn't trusted|Yes, I trust this folder/.test(screen)) continue;
+    const dir = /Accessing workspace:\s*\n\s*(\S+)\s*\n\s*(\S*)/.exec(screen);
+    const where = dir ? ` for ${dir[1]}${dir[2] && !/[:.]$/.test(dir[2]) ? dir[2] : ""}` : "";
+    add("trust", `${b.label} is stuck at the folder-trust prompt${where}; reopen it in a worktree`, b.block_id);
+  }
   const leadNow = mine.find((a) => a.pane === lead);
   if (!leadNow) { add("lost", "the lead's pane is gone"); continue; }
   for (const a of mine) {
     seen[a.pane] = a.status;
+
     if (a.status !== "blocked" || before[a.pane] !== "blocked") continue;
     const prompt = await promptOn(session, a.pane);
     if (prompt) add("stuck", `${a.pane === lead ? "lead" : a.title || "a worker"} has sat at a prompt since the last sweep: "${prompt.slice(0, 80)}"`, a.pane);
