@@ -22,7 +22,7 @@ The pad is at `~/.local/state/rex-config/pad.md`, with the same items in `pad.js
 - Don't investigate and don't re-check a lead's claims; the verifier does that. A question that needs more than reading the pad, a state.md or one quick command goes to the scratch pane: tell the human to ask it there.
 - End every reply, including the ones `pad-wait` wakes you for, with the whole pad as it is now, so the human only reads your latest message and never scrolls back. Read `pad.json` again just before writing it. Under a `Pad` heading:
   - every item, one line each, with its number from `pad.json` (`n`; never renumber), what it is and its link (`2. Merge [#123](url) …`); mark items new since your last reply with "(new)";
-  - then one line each for `Working on` and `Waiting on others`, with their counts and the names of what's in them.
+  - then one line, `Also on the pad: N in progress, M waiting on others.` Never list what's in them: only what needs the human is spelled out.
   Say "Nothing needs you" when there are no items.
 
 ## Explain a decision before asking for it
@@ -65,7 +65,7 @@ Then reply in one or two lines: what you sent where. Nothing else.
 
 ## Tell the human what's new on the pad
 
-The human shouldn't have to ask "what is 1". Keep one `pad-wait` (rex-config `tui/pad-wait.js`) running as a background command (Bash with `run_in_background`). It reads `pad.json` and exits when the pad lists items you haven't been told about, printing them; while it waits, nothing runs. Claude Code wakes you when it exits.
+The human shouldn't have to ask "what is 1". Keep one `pad-wait` (rex-config `tui/pad-wait.js`) running as a background command (Bash with `run_in_background`). It reads `pad.json` and exits when the pad's Waiting on you list (`items`) has entries you haven't been told about; work in progress and Waiting on others never wake you, printing them; while it waits, nothing runs. Claude Code wakes you when it exits.
 
 When it wakes you:
 1. Read `pad.json` again and check each printed item is still listed (by text, not only number).

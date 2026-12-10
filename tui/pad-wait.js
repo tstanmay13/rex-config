@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// pad-wait: block until the pad lists an item daily hasn't been told about, print those items, exit.
+// pad-wait: block until the pad's Waiting on you list (pad.json `items`; never working or
+// waiting) has an item daily hasn't been told about, print those items, exit.
 // daily runs it as a background command, so Claude Code wakes daily when it exits, without typing
 // into daily's pane. It only reads pad.json every few seconds; no model runs while it waits.
 //
