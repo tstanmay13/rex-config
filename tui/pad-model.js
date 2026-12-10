@@ -27,10 +27,16 @@ export const isQuestion = (text = "") => /^decide\b/i.test(text) || /\?\s*(\[[^\
 // review: reviewByRun() by run. verdicts: { pr: mergeVerdict() }. promos: promotionRows().
 // scratch: [{ id, question, answer, answeredAt, at }].
 // Returns { items: [{ key, kind, run, text, advice, pr, url, why, session_id, lead, scratch }], waiting: [...] }.
-export function collect({ runs = [], forYou = {}, review = {}, verdicts = {}, promos = [], scratch = [] }) {
-  const items = [], waiting = [], seenPr = new Set();
+// asked: { run: ["<what you asked> — <status>", ...] } from each run's `## Asked by you`.
+// Work you handed out (asked, and scratch questions still working) goes in `working`.
+export function collect({ runs = [], forYou = {}, review = {}, verdicts = {}, promos = [], scratch = [], asked = {} }) {
+  const items = [], waiting = [], working = [], seenPr = new Set();
   for (const r of runs) {
     const base = { run: short(r.run), state: r.state ?? null, session_id: r.session_id ?? null, lead: r.lead ?? null };
+    for (const line of asked[r.run] ?? []) {
+      const [what, status] = line.split(/\s+[—–]\s+/, 2);
+      working.push({ ...base, key: `a:${r.run}:${what}`, text: what.replace(/\s*\[[^\]]+\]\s*$/, ""), status: (status ?? "").replace(/\s*\[[^\]]+\]\s*$/, "") });
+    }
     for (const x of forYou[r.run] ?? []) {
       const v = x.pr ? verdicts[x.pr] : null;
       const { text, advice } = splitAdvice(x.ask ?? "");
@@ -47,7 +53,9 @@ export function collect({ runs = [], forYou = {}, review = {}, verdicts = {}, pr
       items.push({ ...base, key: `f:${r.run}:${x.ask}`, kind: isQuestion(x.ask) ? "decide" : "do", text, advice, pr: x.pr ?? null, url: x.url ?? null, why: "" });
     }
     for (const x of review[r.run] ?? []) {
-      if (!x.pr || seenPr.has(x.pr)) continue;
+      // A blocker with no PR (a ticket, another team, a person) waits as the lead wrote it.
+      if (!x.pr) { waiting.push({ ...base, key: `w:${r.run}:${x.ask}`, text: x.ask }); continue; }
+      if (seenPr.has(x.pr)) continue;
       const v = verdicts[x.pr];
       if (v && (v.state === "merged" || v.state === "closed")) continue;
       seenPr.add(x.pr);
@@ -61,9 +69,9 @@ export function collect({ runs = [], forYou = {}, review = {}, verdicts = {}, pr
   }
   for (const s of scratch) {
     if (s.answer) items.push({ key: `s:${s.id}`, kind: "answer", run: "scratch", text: s.question, advice: s.answer, scratch: s.id, why: "" });
-    else waiting.push({ key: `s:${s.id}`, run: "scratch", scratch: s.id, text: `${s.question} (working)` });
+    else working.push({ key: `s:${s.id}`, run: "scratch", scratch: s.id, text: s.question, status: "working" });
   }
-  return { items, waiting };
+  return { items, waiting, working };
 }
 
 const tidy = (ask = "", pr) => ask.replace(new RegExp(`^.*?#${pr}\\s*(?:[—–-]\\s*)?`), "").replace(/\s*\[[^\]]+\]\s*$/, "").trim();
@@ -91,15 +99,16 @@ export const fresh = (items, prevKeys = []) => { const p = new Set(prevKeys); re
 
 
 // The pad as markdown, for pad.md (daily and you read the same thing).
-export function markdown({ items, waiting, sent = [] }, at) {
+export function markdown({ items, waiting, sent = [], working = [] }, at) {
   const out = [items.length ? `**Waiting on you** · ${at}` : `**Nothing needs you right now** · ${at}`, ""];
   for (const x of items) {
     const tail = [x.run, x.why, x.advice].filter(Boolean).join(" · ");
     out.push(linked(`${x.n}. ${x.kind === "answer" ? `Answer: ${x.text}` : x.text}${tail ? ` — ${tail}` : ""}`, x.links, md));
   }
-  if (sent.length) {
-    out.push("", "Answered, waiting on the lead");
-    for (const x of sent) out.push(linked(`- ${x.text} — you said: ${x.answer} · ${x.run}`, x.links, md));
+  if (sent.length || working.length) {
+    out.push("", "Working on what you asked");
+    for (const x of working) out.push(linked(`- ${x.text}${x.status ? ` — ${x.status}` : ""} · ${x.run}`, x.links, md));
+    for (const x of sent) out.push(linked(`- ${x.text} — you said: ${x.answer}; the lead hasn't recorded it yet · ${x.run}`, x.links, md));
   }
   if (waiting.length) {
     out.push("", "Waiting on others");

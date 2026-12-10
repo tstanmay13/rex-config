@@ -26,13 +26,14 @@ test("GitHub decides whether a PR is yours to merge; merged ones drop off", () =
   assert.deepEqual(waiting.map((x) => x.text), ["#102 needs engineering review"]);
 });
 
-test("approved promotions and answered scratch questions are for you; the rest wait", () => {
-  const { items, waiting } = collect({
+test("approved promotions and answered scratch questions are for you; open questions are work in progress", () => {
+  const { items, waiting, working } = collect({
     promos: [{ pr: 9, what: "worker", state: "approved", approvedBy: "reviewer", url: "u" }, { pr: 8, what: "api", state: "none" }],
     scratch: [{ id: "a", question: "Why did the alert fire?", answer: "Disk filled on the cron host" }, { id: "b", question: "What's on #5?" }],
   });
   assert.deepEqual(items.map((x) => x.kind), ["promo", "answer"]);
-  assert.deepEqual(waiting.map((x) => x.text), ["#8 api no approval yet", "What's on #5? (working)"]);
+  assert.deepEqual(waiting.map((x) => x.text), ["#8 api no approval yet"]);
+  assert.deepEqual(working.map((x) => [x.text, x.status]), [["What's on #5?", "working"]]);
 });
 
 test("numbers stay with their item; a new item takes the lowest free number", () => {
@@ -75,5 +76,15 @@ test("answered items leave the list until the lead drops them, then their mark g
   assert.deepEqual(got.items.map((x) => x.key), ["b"]);
   assert.deepEqual(got.sent.map((x) => [x.key, x.answer]), [["a", "yes"]]);
   assert.deepEqual(Object.keys(got.marks), ["a"]);
-  assert.match(markdown({ items: got.items, waiting: [], sent: got.sent }, "1:00"), /Answered, waiting on the lead\n- Ship it\? — you said: yes/);
+  assert.match(markdown({ items: got.items, waiting: [], sent: got.sent }, "1:00"), /Working on what you asked\n- Ship it\? — you said: yes; the lead hasn't recorded it yet/);
+});
+
+test("a run's Asked by you lines are work in progress, with their status", () => {
+  const { working } = collect({ runs: [run], asked: { [run.run]: ["Dependency check on #7 — verifier running [V2]", "Test the gateway on dev"] } });
+  assert.deepEqual(working.map((x) => [x.text, x.status, x.run]), [["Dependency check on #7", "verifier running", "alpha"], ["Test the gateway on dev", "", "alpha"]]);
+});
+
+test("a blocker without a PR still waits on others", () => {
+  const { waiting } = collect({ runs: [run], review: { [run.run]: [{ ask: "TKT-1 vendor access — IT, asked Monday", pr: null }] } });
+  assert.deepEqual(waiting.map((x) => x.text), ["TKT-1 vendor access — IT, asked Monday"]);
 });

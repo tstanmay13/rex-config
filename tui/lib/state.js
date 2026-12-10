@@ -85,8 +85,12 @@ export function strictWord(status) {
 // action. Returns the lines, [] when the heading is there with nothing under it (nothing for
 // you), or null when the run has no such heading (an older run: use its status words instead).
 export const forYouSection = (md) => section(md, "For you");
-// "## Waiting on review": PRs whose required review is someone else's (orchestrate 0.1.8+).
-export const reviewSection = (md) => section(md, "Waiting on review");
+// "## Waiting on others" (orchestrate 0.2.4+; "## Waiting on review" before): everything the run
+// is blocked on that isn't the human's: a required review, a ticket, another team, a person.
+export const reviewSection = (md) => {
+  const a = section(md, "Waiting on others"), b = section(md, "Waiting on review");
+  return a || b ? [...(a ?? []), ...(b ?? [])] : null;
+};
 
 // The bullet lines of one "## <heading>" section, or null when the section is missing.
 export function section(md, heading) {

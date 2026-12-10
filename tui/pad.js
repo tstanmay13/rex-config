@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { listRuns } from "./runs.js";
 import { forYouByRun, reviewByRun } from "./board-model.js";
 import { rexSession } from "./workstation-model.js";
-import { tables } from "./lib/state.js";
+import { tables, section } from "./lib/state.js";
 import { loadPunted } from "./lib/punted.js";
 import { mergeVerdict, promotions, forget } from "./lib/merge.js";
 import { watch } from "node:fs";
@@ -94,6 +94,7 @@ async function look() {
   const open = all.filter((r) => r.text && !/^\*\*Closed:\*\*/m.test(r.text) && !punted.has(r.run) && now - r.mtime < RECENT_S);
   const runs = open.map((r) => ({ run: r.run, state: r.path, ...(rexSession(r.text) ?? {}) }));
   const forYou = forYouByRun(open), review = reviewByRun(open);
+  const asked = Object.fromEntries(open.map((r) => [r.run, section(r.text, "Asked by you") ?? []]));
   // A run whose repo can't be found (no PR link in its state, worktrees gone) is most likely in
   // the repo most runs are in.
   const found = {};
@@ -125,14 +126,14 @@ async function look() {
   await Scratch.sweep().catch((e) => log("scratch sweep failed:", e.message));
   const scratch = Scratch.list();
   const scratchSession = scratch[0]?.session_id ?? null;
-  const got = collect({ runs, forYou, review, verdicts, promos: Object.values(promosByRepo).flat(), scratch });
+  const got = collect({ runs, forYou, review, verdicts, promos: Object.values(promosByRepo).flat(), scratch, asked });
   const tickets = readLinks();
-  for (const x of [...got.items, ...got.waiting]) {
+  for (const x of [...got.items, ...got.waiting, ...got.working]) {
     const repo = /github\.com\/([^/]+\/[^/]+)\/pull\//.exec(x.url ?? "")?.[1] ?? repoBySession[x.session_id] ?? (x.scratch ? null : usual);
     if (x.pr && !x.url && repo) x.url = `https://github.com/${repo}/pull/${x.pr}`;
     x.links = links(x, { repo, tickets });
   }
-  for (const x of [...got.items, ...got.waiting]) if (x.scratch) { const s = scratch.find((q) => q.id === x.scratch); x.session_id = s?.session_id ?? scratchSession; x.window_id = s?.window_id ?? null; }
+  for (const x of [...got.items, ...got.waiting, ...got.working]) if (x.scratch) { const s = scratch.find((q) => q.id === x.scratch); x.session_id = s?.session_id ?? scratchSession; x.window_id = s?.window_id ?? null; }
   return got;
 }
 
@@ -158,7 +159,7 @@ function status(items, isNew) {
 }
 
 // ---------- drawing ----------
-const ui = { items: [], waiting: [], sent: [], sel: 0, note: "", at: "", lineMap: {} };
+const ui = { items: [], waiting: [], sent: [], working: [], sel: 0, note: "", at: "", lineMap: {} };
 const selectable = () => [...ui.items, ...ui.waiting];
 function render() {
   const cols = process.stdout.columns || 60, rows = process.stdout.rows || 30;
@@ -177,10 +178,17 @@ function render() {
     const tail = [tag ? `${x.run} ${tag}` : x.run, x.why, x.advice].filter(Boolean).join(" · ");
     for (const l of wrap(tail, cols - 4, "    ")) push(`${on}    ${C.dim}${linked(l.trimStart(), x.links, osc8)}${C.off}`, i);
   });
-  if (ui.sent.length) {
+  if (ui.sent.length || ui.working.length) {
     push("");
-    push(`${C.dim}Answered, waiting on the lead${C.off}`);
-    for (const x of ui.sent) push(`${C.dim} ✓ ${linked(wrap(`${x.text} — ${x.answer} · ${x.run}`, cols - 4)[0], x.links, osc8)}${C.off}`);
+    push(`${C.bold}${C.blue}Working on what you asked${C.off}`);
+    for (const x of ui.working) {
+      wrap(`${x.text}${x.status ? ` — ${x.status}` : ""}`, cols - 4, "    ").forEach((l, j) => push(`${j ? "" : `${C.blue} ⟳ `}${C.text}${linked(l, x.links, osc8)}${C.off}`));
+      push(`    ${C.dim}${x.run}${C.off}`);
+    }
+    for (const x of ui.sent) {
+      wrap(`${x.text} — you said: ${x.answer}`, cols - 4, "    ").forEach((l, j) => push(`${j ? "" : `${C.blue} ✓ `}${C.text}${linked(l, x.links, osc8)}${C.off}`));
+      push(`    ${C.dim}${x.run} · the lead hasn't recorded it yet${C.off}`);
+    }
   }
   if (ui.waiting.length) {
     push("");
@@ -225,18 +233,18 @@ async function pass() {
     const prev = readJson("pad-state.json", { numbers: {} });
     const numbered = number(got.items, prev.numbers);
     const { items, sent, marks } = answered(numbered.items, readJson("pad-answered.json", {}));
-    const { waiting } = got, numbers = numbered.numbers;
+    const { waiting, working } = got, numbers = numbered.numbers;
     writeAtomic("pad-answered.json", JSON.stringify(marks, null, 2));
     const isNew = fresh(items, Object.keys(prev.numbers)).length > 0;
     const at = hhmm();
-    const md = markdown({ items, waiting, sent }, at);
-    const json = JSON.stringify({ at: new Date().toISOString(), items, sent, waiting }, null, 2);
+    const md = markdown({ items, waiting, sent, working }, at);
+    const json = JSON.stringify({ at: new Date().toISOString(), items, sent, working, waiting }, null, 2);
     const changed = md.replace(/ · \d+:\d+/, "") !== (readJson("pad-state.json", {}).md ?? "");
     writeAtomic("pad.json", json);
     if (changed) { writeAtomic("pad.md", md); log("pad changed:", items.length, "for you,", waiting.length, "waiting"); }
     writeFileSync(P("pad-state.json"), JSON.stringify({ numbers, md: md.replace(/ · \d+:\d+/, "") }));
     const key = selectable()[ui.sel]?.key;
-    Object.assign(ui, { items, waiting, sent, at });
+    Object.assign(ui, { items, waiting, sent, working, at });
     const i = selectable().findIndex((x) => x.key === key);
     ui.sel = i >= 0 ? i : Math.min(ui.sel, Math.max(0, selectable().length - 1));
     status(items, isNew);

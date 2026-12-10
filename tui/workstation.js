@@ -225,7 +225,7 @@ function rowLines(r, ui, cols) {
     for (const x of r.forYou) for (const [i, l] of wrap(`${x.unit ? `${x.unit}: ` : ""}${x.ask || x.key}`, w - 2).entries()) lines.push(`      ${C.yellow}${i ? " " : "⚑"}${C.off} ${C.text}${l}${C.off}`);
   }
   if (r.review.length) {
-    sec("Waiting on review");
+    sec("Waiting on others");
     for (const x of r.review) for (const [i, l] of wrap(reviewText(x), w - 2).entries()) lines.push(`      ${C.blue}${i ? " " : "◷"}${C.off} ${C.sub}${l}${C.off}`);
   }
   sec("Last message");
