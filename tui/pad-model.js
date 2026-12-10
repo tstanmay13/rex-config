@@ -30,7 +30,7 @@ export const isQuestion = (text = "") => /^decide\b/i.test(text) || /\?\s*(\[[^\
 export function collect({ runs = [], forYou = {}, review = {}, verdicts = {}, promos = [], scratch = [] }) {
   const items = [], waiting = [], seenPr = new Set();
   for (const r of runs) {
-    const base = { run: short(r.run), session_id: r.session_id ?? null, lead: r.lead ?? null };
+    const base = { run: short(r.run), state: r.state ?? null, session_id: r.session_id ?? null, lead: r.lead ?? null };
     for (const x of forYou[r.run] ?? []) {
       const v = x.pr ? verdicts[x.pr] : null;
       if (v && (v.state === "merged" || v.state === "closed")) continue;

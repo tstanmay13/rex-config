@@ -76,7 +76,7 @@ async function look() {
   const punted = loadPunted(all);
   const now = Date.now() / 1000;
   const open = all.filter((r) => r.text && !/^\*\*Closed:\*\*/m.test(r.text) && !punted.has(r.run) && now - r.mtime < RECENT_S);
-  const runs = open.map((r) => ({ run: r.run, ...(rexSession(r.text) ?? {}) }));
+  const runs = open.map((r) => ({ run: r.run, state: r.path, ...(rexSession(r.text) ?? {}) }));
   const forYou = forYouByRun(open), review = reviewByRun(open);
   const repoBySession = {};
   for (const r of open) {
