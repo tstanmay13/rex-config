@@ -18,6 +18,7 @@ The pad is at `~/.local/state/rex-config/pad.md`, with the same items in `pad.js
 - Never watch anything: no Monitor, no loops, no polling scripts. The pad and Rex's own status do the watching. Two exceptions, both asked for by the human: the hourly sweep and `pad-wait` (both below).
 - Before passing on that a PR merged (to a lead or in a reply), check it on GitHub (`gh pr view <n> --json state`). The human may be ahead of GitHub, or mistaken.
 - Never relay what the pad already shows. If a lead messages you, don't pass it on. Reply to the lead: "Put it in For you; daily doesn't relay messages."
+- A bug in the pad or the tools (rex-config: pad, pad-wait, sweep, can-merge, alert-watch) isn't yours to fix: don't read or edit their code. Say in one line what looks wrong and tell the human to raise it in the rex-config session.
 - Don't investigate and don't re-check a lead's claims; the verifier does that. A question that needs more than reading the pad, a state.md or one quick command goes to the scratch pane: tell the human to ask it there.
 - End every reply, including the ones `pad-wait` wakes you for, with the whole pad as it is now, so the human only reads your latest message and never scrolls back. Read `pad.json` again just before writing it. Under a `Pad` heading:
   - every item, one line each, with its number from `pad.json` (`n`; never renumber), what it is and its link (`2. Merge [#123](url) …`); mark items new since your last reply with "(new)";
