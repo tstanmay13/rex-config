@@ -17,7 +17,8 @@ import { loadPunted } from "./lib/punted.js";
 import { mergeVerdict, promotions } from "./lib/merge.js";
 import { stateHome, exec } from "./lib/host.js";
 import * as Scratch from "./lib/scratch.js";
-import { collect, number, fresh, markdown } from "./pad-model.js";
+import { collect, number, fresh, markdown, links, linked } from "./pad-model.js";
+import { homedir } from "node:os";
 
 const POLL_MS = 10_000;
 const RECENT_S = 14 * 86400; // a run untouched this long is left off
@@ -58,6 +59,8 @@ const hhmm = (d = new Date()) => `${d.getHours()}:${String(d.getMinutes()).padSt
 const repos = {}; // run -> "owner/name"
 async function repoOf(text, run) {
   if (run in repos) return repos[run];
+  const pull = /github\.com\/([\w.-]+\/[\w.-]+)\/pull\/\d+/.exec(text);
+  if (pull) return (repos[run] = pull[1]);
   const dirs = tables(text).units.map((u) => u.worktree).filter((w) => w?.startsWith("/"));
   for (const d of dirs) {
     const r = await exec("git", ["-C", d, "remote", "get-url", "origin"]);
@@ -75,9 +78,12 @@ async function look() {
   const open = all.filter((r) => r.text && !/^\*\*Closed:\*\*/m.test(r.text) && !punted.has(r.run) && now - r.mtime < RECENT_S);
   const runs = open.map((r) => ({ run: r.run, ...(rexSession(r.text) ?? {}) }));
   const forYou = forYouByRun(open), review = reviewByRun(open);
+  const repoBySession = {};
   for (const r of open) {
     const repo = await repoOf(r.text, r.run);
     if (!repo) continue;
+    const sid = rexSession(r.text)?.session_id;
+    if (sid) repoBySession[sid] = repo;
     const prs = [...(forYou[r.run] ?? []), ...(review[r.run] ?? [])].map((x) => x.pr).filter(Boolean);
     for (const pr of new Set(prs)) mergeVerdict(repo, pr).then((v) => { if (v) verdicts[pr] = v; }).catch(() => {});
     if (!(repo in promosByRepo)) promosByRepo[repo] = [];
@@ -87,9 +93,27 @@ async function look() {
   const scratch = Scratch.list();
   const scratchSession = scratch[0]?.session_id ?? null;
   const got = collect({ runs, forYou, review, verdicts, promos: Object.values(promosByRepo).flat(), scratch });
+  const tickets = readLinks();
+  // A run whose repo can't be found (no PR link in its state, worktrees gone) is most likely in
+  // the repo most runs are in.
+  const counts = {};
+  for (const r of Object.values(repoBySession)) counts[r] = (counts[r] ?? 0) + 1;
+  const usual = Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  for (const x of [...got.items, ...got.waiting]) {
+    const repo = /github\.com\/([^/]+\/[^/]+)\/pull\//.exec(x.url ?? "")?.[1] ?? repoBySession[x.session_id] ?? (x.scratch ? null : usual);
+    if (x.pr && !x.url && repo) x.url = `https://github.com/${repo}/pull/${x.pr}`;
+    x.links = links(x, { repo, tickets });
+  }
   for (const x of [...got.items, ...got.waiting]) if (x.scratch) { const s = scratch.find((q) => q.id === x.scratch); x.session_id = s?.session_id ?? scratchSession; x.window_id = s?.window_id ?? null; }
   return got;
 }
+
+// The ticket tracker's address, kept out of this public repo: ~/.config/rex-config/links.json
+// is { "tickets": { "url": "https://tracker/issue/{id}", "teams": ["ABC"] } }.
+function readLinks() {
+  try { return JSON.parse(readFileSync(join(homedir(), ".config/rex-config/links.json"), "utf8")).tickets ?? null; } catch { return null; }
+}
+const osc8 = (k, url) => `\x1b]8;;${url}\x1b\\${k}\x1b]8;;\x1b\\`;
 
 // ---------- status to Rex (OSC 7501) ----------
 let lastStatus = "";
@@ -121,16 +145,16 @@ function render() {
     const head = `${on}${col}${C.bold}${String(x.n).padStart(2)}.${C.off}${on} `;
     const tag = (/\s*\[([^\]]+)\]\s*$/.exec(x.text) ?? [])[1];
     const text = (x.kind === "answer" ? `Answer: ${x.text}` : x.text).replace(/\s*\[[^\]]+\]\s*$/, "");
-    wrap(text, cols - 4, "    ").forEach((l, j) => push(`${j ? on : head}${C.text}${l}${C.off}`, i));
+    wrap(text, cols - 4, "    ").forEach((l, j) => push(`${j ? on : head}${C.text}${linked(l, x.links, osc8)}${C.off}`, i));
     const tail = [tag ? `${x.run} ${tag}` : x.run, x.why, x.advice].filter(Boolean).join(" · ");
-    for (const l of wrap(tail, cols - 4, "    ")) push(`${on}    ${C.dim}${l.trimStart()}${C.off}`, i);
+    for (const l of wrap(tail, cols - 4, "    ")) push(`${on}    ${C.dim}${linked(l.trimStart(), x.links, osc8)}${C.off}`, i);
   });
   if (ui.waiting.length) {
     push("");
     push(`${C.dim}Waiting on others${C.off}`);
     ui.waiting.forEach((w, j) => {
       const i = n + j, on = i === ui.sel ? C.sel : "";
-      push(`${on}${C.dim} · ${wrap(`${w.text} · ${w.run}`, cols - 4)[0]}${C.off}`, i);
+      push(`${on}${C.dim} · ${linked(wrap(`${w.text} · ${w.run}`, cols - 4)[0], w.links, osc8)}${C.off}`, i);
     });
   }
   const foot = `${C.dim}${ui.note || "⏎ open · ⌘⇧G go to its session · answer in daily: \"2 yes\""}${C.off}`;

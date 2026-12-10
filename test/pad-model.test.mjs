@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { collect, number, fresh, markdown, splitAdvice, isQuestion } from "../tui/pad-model.js";
+import { collect, number, fresh, markdown, splitAdvice, isQuestion, links, linked } from "../tui/pad-model.js";
 
 const run = { run: "2026-12-09-alpha", session_id: "session:a", lead: "block:a" };
 const fy = (ask, pr = null) => ({ ask, pr, url: pr ? `https://github.com/o/r/pull/${pr}` : null });
@@ -50,4 +50,12 @@ test("the markdown says plainly when nothing needs you", () => {
   const md = markdown({ items: [{ n: 1, kind: "decide", text: "Split it?", run: "alpha", advice: "I'd say yes", why: "" }], waiting: [{ text: "#7 needs review", run: "alpha" }] }, "9:00");
   assert.match(md, /1\. Split it\? — alpha · I'd say yes/);
   assert.match(md, /Waiting on others\n- #7 needs review · alpha/);
+});
+
+test("links finds PR numbers and ticket ids, and linked wraps each once", () => {
+  const x = { text: "Merge #1234 after ABC-12 (UTF-8, run-abc-12)", advice: "see #99", pr: "1234", url: "https://github.com/o/r/pull/1234" };
+  const l = links(x, { repo: "o/r", tickets: { url: "https://t/{id}", teams: ["ABC"] } });
+  assert.deepEqual(l, { "#1234": "https://github.com/o/r/pull/1234", "#99": "https://github.com/o/r/pull/99", "ABC-12": "https://t/ABC-12" });
+  assert.equal(linked(x.text, l, (k, u) => `[${k}](${u})`), "Merge [#1234](https://github.com/o/r/pull/1234) after [ABC-12](https://t/ABC-12) (UTF-8, run-abc-12)");
+  assert.deepEqual(links(x, {}), { "#1234": "https://github.com/o/r/pull/1234" });
 });

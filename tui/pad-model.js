@@ -94,13 +94,39 @@ export function markdown({ items, waiting }, at) {
   const out = [items.length ? `**Waiting on you** · ${at}` : `**Nothing needs you right now** · ${at}`, ""];
   for (const x of items) {
     const tail = [x.run, x.why, x.advice].filter(Boolean).join(" · ");
-    out.push(`${x.n}. ${x.kind === "answer" ? `Answer: ${x.text}` : x.text}${tail ? ` — ${tail}` : ""}`);
+    out.push(linked(`${x.n}. ${x.kind === "answer" ? `Answer: ${x.text}` : x.text}${tail ? ` — ${tail}` : ""}`, x.links, md));
   }
   if (waiting.length) {
     out.push("", "Waiting on others");
-    for (const w of waiting) out.push(`- ${w.text} · ${w.run}`);
+    for (const w of waiting) out.push(linked(`- ${w.text} · ${w.run}`, w.links, md));
   }
   return out.join("\n") + "\n";
 }
+
+// Links for the PR numbers and ticket ids an item mentions: { "#123": url, "ABC-12": url }.
+// `repo` is "owner/name" (or null); `tickets` is { url: "...{id}...", teams?: ["ABC"] } from the
+// local links.json, so no tracker address lives in this repo.
+export function links(x, { repo, tickets } = {}) {
+  const out = {};
+  const s = [x.text, x.advice].filter(Boolean).join(" ");
+  if (repo) for (const [, n] of s.matchAll(/#(\d{2,})\b/g)) out[`#${n}`] = `https://github.com/${repo}/pull/${n}`;
+  if (x.pr && x.url) out[`#${x.pr}`] = x.url;
+  if (tickets?.url) {
+    for (const [id, team] of s.matchAll(/\b([A-Z]{2,})-\d+\b/g)) {
+      if (tickets.teams && !tickets.teams.includes(team)) continue;
+      out[id] = tickets.url.replace("{id}", id);
+    }
+  }
+  return out;
+}
+
+// `s` with every key of `map` replaced by as(key, url).
+export function linked(s, map, as) {
+  const keys = Object.keys(map ?? {}).sort((a, b) => b.length - a.length);
+  if (!s || !keys.length) return s;
+  const esc = keys.map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  return s.replace(new RegExp(`(?<![\\w/\\[])(${esc.join("|")})(?![\\w\\]])`, "g"), (k) => as(k, map[k]));
+}
+const md = (k, url) => `[${k}](${url})`;
 
 export { KINDS };

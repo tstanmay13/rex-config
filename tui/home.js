@@ -8,6 +8,7 @@ import { homedir } from "node:os";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { exec, stateHome } from "./lib/host.js";
+import { api } from "./rex-moves.js";
 
 const HOME_LABEL = process.env.REX_HOME_SESSION || "home";
 const REPO = new URL("..", import.meta.url).pathname.replace(/\/$/, "");
@@ -24,7 +25,7 @@ async function rex(...args) {
   return r.stdout.trim().startsWith("{") ? JSON.parse(r.stdout) : r.stdout;
 }
 // A pane that restarts its script if it crashes; q quits it for good.
-const looped = (script) => ["/bin/sh", "-c", 'until "$0" "$1"; do sleep 2; done', NODE, `${REPO}/tui/${script}`];
+const looped = (script) => ["/bin/sh", "-c", 'while :; do "$0" "$1"; sleep 2; done', NODE, `${REPO}/tui/${script}`];
 
 // The board column: the board (overview mode: never moves panes) over pulse, right of the pad.
 async function boardColumn(S, pad) {
@@ -41,7 +42,14 @@ if (existing) {
   const blocks = (await rex("block", "ls", "-s", S, "--json")).blocks ?? [];
   const pad = blocks.find((b) => b.label === "pad");
   const board = blocks.find((b) => b.label === "board");
-  if (pad && board && board.window_id !== pad.window_id) {
+  const daily = blocks.find((b) => b.label === "daily");
+  if (!pad && daily && board) {
+    // The pad's pane closed: split it off daily again, then put the columns back to 40/30/30.
+    const p = await rex("split", "-s", S, "-b", daily.block_id, "--split", "right", "--ratio", "43", "--label", "pad", "--focus=false", "--shell=none", "--cwd", REPO, "--json", "--", ...looped("pad.js"));
+    const padId = p.block_id ?? p.block_ids?.[0];
+    await api("session.resize_pane", { before_block_id: padId, after_block_id: board.block_id, direction: "horizontal", ratio: 0.7 }, S).catch(() => {});
+    await api("session.resize_pane", { before_block_id: daily.block_id, after_block_id: padId, direction: "horizontal", ratio: 0.57 }, S).catch(() => {});
+  } else if (pad && board && board.window_id !== pad.window_id) {
     await rex("window", "close", "-s", S, board.window_id);
     await boardColumn(S, pad.block_id);
   }
