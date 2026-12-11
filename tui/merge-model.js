@@ -128,7 +128,7 @@ export function verdict(pr, rules, members = () => null, owners = null) {
   for (const c of rollup) { const k = checkName(c); if (!latest.has(k) || when(c) >= when(latest.get(k))) latest.set(k, c); }
   const failed = [...latest].filter(([k, c]) => checkState(c) === "fail" && ((c.conclusion || c.state) !== "CANCELLED" || required.has(k))).map(([k]) => k);
   if (failed.length) add(`${failed.length} check${failed.length > 1 ? "s" : ""} failing`, `checks failing: ${failed.join(", ")}`);
-  if (block.length) return { state: "blocked", why: block.join(" · "), detail: detail.join("; ") };
+  if (block.length) return { state: "blocked", why: [...new Set(block)].join(" · "), detail: [...new Set(detail)].join("; ") };
   const seen = new Set(rollup.map(checkName));
   const pending = rollup.some((c) => checkState(c) === "pending") || rules.checks.some((c) => !seen.has(c.context));
   return pending ? { state: "checks", why: "checks running", detail: "you can merge once the checks finish" } : { state: "merge", why: "you can merge", detail: "no rule you can't bypass applies" };

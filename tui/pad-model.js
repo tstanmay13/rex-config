@@ -84,12 +84,12 @@ function prRow(base, x, v, mine) {
   // A waiting line becomes "Merge #N" only when what it waits on is a review GitHub would let the
   // human bypass. One held for anything else (a domain, a promotion, another PR) stays waiting:
   // the lead's hold outranks GitHub saying the merge is allowed.
-  if (v?.state === "merge" && !mine && held(x.ask)) return ["waiting", { ...row, text: `#${x.pr} ${tidy(x.ask, x.pr)}` }];
+  if (v?.state === "merge" && !mine && held(x.ask)) return ["waiting", { ...row, ask: x.ask, text: `#${x.pr} ${tidy(x.ask, x.pr)}` }];
   if (v?.state === "merge") return ["items", { ...row, kind: "merge", text: `Merge #${x.pr} ${what}`.trim(), advice: "", why: mine ? "" : "GitHub lets you merge it" }];
   const label = `#${x.pr}${what ? ` ${what}` : ""}`;
   if (v?.state === "checks") return ["waiting", { ...row, text: `${label} — checks running` }];
-  if (v?.state === "blocked") return ["waiting", { ...row, text: `${label} — ${v.why}` }];
-  return mine ? ["items", { ...row, kind: "merge", text: tidyMerge(x.ask, x.pr), advice: "", why: "" }] : ["waiting", { ...row, text: `#${x.pr} ${tidy(x.ask, x.pr)}` }];
+  if (v?.state === "blocked") return ["waiting", { ...row, ask: x.ask, why: v.why, text: `${label} — ${v.why}` }];
+  return mine ? ["items", { ...row, kind: "merge", text: tidyMerge(x.ask, x.pr), advice: "", why: "" }] : ["waiting", { ...row, ask: x.ask, text: `#${x.pr} ${tidy(x.ask, x.pr)}` }];
 }
 
 // The line waits on something other than a review: "waits for/until/on", "after", "hold", "until".
@@ -99,6 +99,61 @@ export const held = (ask = "") => {
   const waits = [...s.matchAll(/\bwait(?:s|ing)?\s+(?:for|on)\s+(.+?)(?=[;,—–]|\s+(?:and|then)\s|$)/gi)].map((m) => m[1]);
   return waits.some((w) => !/review|approv|owner|team/i.test(w));
 };
+// ---------- reviews to chase ----------
+// The Waiting on others PRs blocked on someone's review, taken out of `waiting` and ranked:
+//   1. done but the review isn't requested yet;
+//   2. unblocks a stalled run (the run has nothing in progress and nothing for you) or says it unblocks;
+//   3. the rest;
+//   4. also waits on someone's decision.
+// Oldest first within each (a date in the line, "asked 3 Dec"; else the lower PR number).
+// A PR also held for something that isn't a review (a domain, a promotion, checks) stays waiting.
+const MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
+const REVIEW = /review|approv|code ?owner/i;
+const askOf = (w) => (w.ask ?? w.text ?? "").replace(/\s*\[[^\]]+\]\s*$/, "");
+function otherHold(ask) {
+  if (/\b(hold|holds|held|holding|until)\b/i.test(ask)) return true;
+  const waits = [...ask.matchAll(/\bwait(?:s|ing)?\s+(?:for|on)\s+(.+?)(?=[;,—–]|\s+(?:and|then)\s|$)/gi)].map((m) => m[1]);
+  return waits.some((w) => !REVIEW.test(w));
+}
+function whoReviews(w) {
+  const fromWhy = [...new Set([...(w.why ?? "").matchAll(/needs ([\w -]+?) review/gi)].map((m) => m[1].trim()))];
+  if (fromWhy.length) return fromWhy.join(", ");
+  const ask = askOf(w);
+  const m = /(?:approval|review)s?\s+(?:from|by)\s+(?:an?\s+|the\s+)?([^,;—–()]+?)(?:\s+reviewer)?(?=[,;—–()]|$)/i.exec(ask)
+    ?? /(?:the\s+)?([\w -]+?)(?:'s| team's)\s+(?:approval|review)/i.exec(ask);
+  return m ? m[1].trim() : "";
+}
+function waitedSince(ask, year) {
+  const m = /\b(\d{1,2})\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/i.exec(ask);
+  return m ? Date.UTC(year, MONTHS.indexOf(m[2].toLowerCase()), Number(m[1])) : null;
+}
+export function chase({ waiting = [], items = [], working = [] }, now = new Date()) {
+  const busy = new Set([...items, ...working].map((x) => x.run));
+  const picked = [], rest = [];
+  for (const w of waiting) {
+    const ask = askOf(w);
+    if (w.pr && w.run !== "promotion" && REVIEW.test(`${ask} ${w.why ?? ""}`) && !otherHold(ask)) picked.push(w);
+    else rest.push(w);
+  }
+  const tier = (w) => {
+    const ask = askOf(w);
+    if (/not requested/i.test(ask)) return 1;
+    if (/\b(decid\w*|decision|choose|you're holding|holding it)\b/i.test(ask)) return 4;
+    if (!busy.has(w.run) || /\bunblock/i.test(ask)) return 2;
+    return 3;
+  };
+  const year = now.getUTCFullYear();
+  const since = (w) => { const t = waitedSince(askOf(w), year); return t != null && t > now.getTime() ? Date.UTC(year - 1, new Date(t).getUTCMonth(), new Date(t).getUTCDate()) : t; };
+  const ranked = picked.map((w) => ({ w, tier: tier(w), since: since(w) }))
+    .sort((a, b) => a.tier - b.tier || (a.since ?? Infinity) - (b.since ?? Infinity) || Number(a.w.pr) - Number(b.w.pr))
+    .map(({ w }) => {
+      const what = (w.text ?? "").split(/\s+[—–]\s+/)[0];
+      const who = whoReviews(w);
+      return { ...w, key: `chase:${w.pr}`, text: `${what}${who ? ` — review: ${who}` : ""}` };
+    });
+  return { chase: ranked, waiting: rest };
+}
+
 const tidy = (ask = "", pr) => ask.replace(new RegExp(`^.*?#${pr}\\s*(?:[—–-]\\s*)?`), "").replace(/\s*\[[^\]]+\]\s*$/, "").trim();
 const tidyMerge = (text, pr) => `Merge #${pr} ${tidy(text, pr)}`.trim();
 
@@ -124,11 +179,15 @@ export const fresh = (items, prevKeys = []) => { const p = new Set(prevKeys); re
 
 
 // The pad as markdown, for pad.md (daily and you read the same thing).
-export function markdown({ items, waiting, sent = [], working = [] }, at) {
+export function markdown({ items, chase = [], waiting, sent = [], working = [] }, at) {
   const out = [items.length ? `**Waiting on you** · ${at}` : `**Nothing needs you right now** · ${at}`, ""];
   for (const x of items) {
     const tail = [x.run, x.why, x.advice].filter(Boolean).join(" · ");
     out.push(linked(`${x.n}. ${x.kind === "answer" ? `Answer: ${x.text}` : x.text}${tail ? ` — ${tail}` : ""}`, x.links, md));
+  }
+  if (chase.length) {
+    out.push("", "Reviews to chase");
+    for (const w of chase) out.push(linked(`- ${w.text} · ${w.run}`, w.links, md));
   }
   if (sent.length || working.length) {
     out.push("", "Working on what you asked");

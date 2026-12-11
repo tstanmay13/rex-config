@@ -149,3 +149,23 @@ test("a waiting line becomes a merge only when it waits on a bypassable review",
   assert.equal(held("#903 needs Engineering's approval (asked 3 Dec), then it's yours [U1]"), false);
   assert.equal(held("#904 Valkey cache — waiting on Platform review [U1]"), false);
 });
+
+import { chase } from "../tui/pad-model.js";
+test("reviews to chase: only review waits, ranked not-requested, stalled, oldest, then decisions", () => {
+  const w = (run, pr, ask, why) => ({ run, pr, ask, why, text: `#${pr} ${ask.replace(/^#\d+\s*/, "")}${why ? ` — ${why}` : ""}` });
+  const waiting = [
+    w("docs", "901", "#901 is done; it waits for the domain, then a promotion"),
+    w("docs", "902", "#902 needs one CI config approval and two guidance approvals (not requested yet)", "needs engineering review · needs guidance review"),
+    w("idem", "903", "#903 needs Engineering's approval (asked 3 Dec); the cleanup steps follow", "needs engineering review"),
+    w("stan", "904", "#904 needs the agents team's review of the prompt change", "needs agents review"),
+    w("cli", "905", "#905 needs one approval from an engineering CI reviewer (asked 4 Dec)", "needs engineering review"),
+    w("stan", "906", "#906 needs a code owner's review; you're holding it until you decide the name", "needs ui review"),
+    w("stan", "907", "#907 needs the agents team's review (asked 1 Dec), and Alex is deciding the runner", "needs agents review"),
+    { run: "docs", pr: null, text: "Point the domain at the website — held as the last step" },
+  ];
+  const { chase: c, waiting: rest } = chase({ waiting, items: [], working: [{ run: "stan" }, { run: "docs" }] }, new Date(Date.UTC(2026, 11, 11)));
+  assert.deepEqual(c.map((x) => x.pr), ["902", "903", "905", "904", "907"]);
+  assert.equal(c[0].text, "#902 needs one CI config approval and two guidance approvals (not requested yet) — review: engineering, guidance");
+  assert.equal(c[2].text, "#905 needs one approval from an engineering CI reviewer (asked 4 Dec) — review: engineering");
+  assert.deepEqual(rest.map((x) => x.pr), ["901", "906", null]); // a domain hold, a "holding it until", a no-PR wait
+});

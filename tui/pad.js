@@ -18,7 +18,7 @@ import { mergeVerdict, promotions, forget } from "./lib/merge.js";
 import { watch } from "node:fs";
 import { ROOTS } from "./runs.js";
 import { stateHome, exec } from "./lib/host.js";
-import { collect, number, fresh, markdown, links, linked, answered } from "./pad-model.js";
+import { collect, number, fresh, markdown, links, linked, answered, chase } from "./pad-model.js";
 import { homedir } from "node:os";
 
 import { prStats } from "./lib/prstats.js";
@@ -146,7 +146,9 @@ async function look() {
   }
   const got = collect({ runs, forYou, review, verdicts, promos: Object.values(promosByRepo).flat(), asked });
   const tickets = readLinks();
-  for (const x of [...got.items, ...got.waiting, ...got.working]) {
+  // Review waits leave Waiting on others for their own ranked list.
+  Object.assign(got, chase(got));
+  for (const x of [...got.items, ...got.chase, ...got.waiting, ...got.working]) {
     const repo = /github\.com\/([^/]+\/[^/]+)\/pull\//.exec(x.url ?? "")?.[1] ?? runRepo[x.run] ?? repoBySession[x.session_id] ?? usual;
     const prRepo_ = {};
     const bare = [x.pr, ...[x.text, x.advice].filter(Boolean).join(" ").matchAll(/(?<![\w/-])#(\d{2,})\b/g)].map((m) => (Array.isArray(m) ? m[1] : m)).filter(Boolean);
@@ -179,8 +181,8 @@ function status(items, isNew) {
 }
 
 // ---------- drawing ----------
-const ui = { items: [], waiting: [], sent: [], working: [], sel: 0, note: "", at: "", lineMap: {} };
-const selectable = () => [...ui.items, ...ui.waiting];
+const ui = { items: [], chase: [], waiting: [], sent: [], working: [], sel: 0, note: "", at: "", lineMap: {} };
+const selectable = () => [...ui.items, ...ui.chase, ...ui.waiting];
 // Your PR counts in the org of the repo most runs are in: refreshed every 15 minutes, in the
 // background, and kept in pad-stats.json so a restart shows the last counts at once.
 const STATS_MS = 15 * 60_000;
@@ -216,6 +218,15 @@ function render() {
     const tail = [tag ? `${x.run} ${tag}` : x.run, x.why, x.advice].filter(Boolean).join(" · ");
     for (const l of wrap(tail, cols - 4, "    ")) push(`${on}    ${C.dim}${linked(l.trimStart(), x.links, osc8)}${C.off}`, i);
   });
+  if (ui.chase.length) {
+    push("");
+    push(`${C.bold}${C.peach}Reviews to chase${C.off}`);
+    ui.chase.forEach((w, j) => {
+      const i = n + j, on = i === ui.sel ? C.sel : "";
+      wrap(w.text, cols - 4, "    ").forEach((l, k) => push(`${on}${k ? "" : `${C.peach} → `}${C.text}${linked(l, w.links, osc8)}${C.off}`, i));
+      push(`${on}    ${C.dim}${w.run}${C.off}`, i);
+    });
+  }
   if (ui.sent.length || ui.working.length) {
     push("");
     push(`${C.bold}${C.blue}Working on what you asked${C.off}`);
@@ -232,7 +243,7 @@ function render() {
     push("");
     push(`${C.dim}Waiting on others${C.off}`);
     ui.waiting.forEach((w, j) => {
-      const i = n + j, on = i === ui.sel ? C.sel : "";
+      const i = n + ui.chase.length + j, on = i === ui.sel ? C.sel : "";
       push(`${on}${C.dim} · ${linked(wrap(`${w.text} · ${w.run}`, cols - 4)[0], w.links, osc8)}${C.off}`, i);
     });
   }
@@ -272,18 +283,18 @@ async function pass() {
     const prev = readJson("pad-state.json", { numbers: {} });
     const numbered = number(got.items, prev.numbers);
     const { items, sent, marks } = answered([...numbered.items].sort((a, b) => a.n - b.n), readJson("pad-answered.json", {}));
-    const { waiting, working } = got, numbers = numbered.numbers;
+    const { waiting, working } = got, toChase = got.chase ?? [], numbers = numbered.numbers;
     writeAtomic("pad-answered.json", JSON.stringify(marks, null, 2));
     const isNew = fresh(items, Object.keys(prev.numbers)).length > 0;
     const at = hhmm();
-    const md = markdown({ items, waiting, sent, working }, at);
-    const json = JSON.stringify({ at: new Date().toISOString(), items, sent, working, waiting }, null, 2);
+    const md = markdown({ items, chase: toChase, waiting, sent, working }, at);
+    const json = JSON.stringify({ at: new Date().toISOString(), items, chase: toChase, sent, working, waiting }, null, 2);
     const changed = md.replace(/ · \d+:\d+/, "") !== (readJson("pad-state.json", {}).md ?? "");
     writeAtomic("pad.json", json);
     if (changed) { writeAtomic("pad.md", md); log("pad changed:", items.length, "for you,", waiting.length, "waiting"); }
     writeFileSync(P("pad-state.json"), JSON.stringify({ numbers, md: md.replace(/ · \d+:\d+/, "") }));
     const key = selectable()[ui.sel]?.key;
-    Object.assign(ui, { items, waiting, sent, working, at });
+    Object.assign(ui, { items, chase: toChase, waiting, sent, working, at });
     const i = selectable().findIndex((x) => x.key === key);
     ui.sel = i >= 0 ? i : Math.min(ui.sel, Math.max(0, selectable().length - 1));
     status(items, isNew);
