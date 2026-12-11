@@ -1,18 +1,23 @@
-// prrepo.js: which repo a bare "#N" in a run's state.md means. A run can span repos (a website
+// prrepo.js: which repo a bare "#N" in a run's state.md means. The pad first asks the PR's own
+// unit row (its worktree's git remote, exact); this lookup is the fallback. A run can span repos (a website
 // PR written "site#216" next to a bare "#9407" in the main repo), so the repo is found per PR:
 // the candidate repos that have PR N, and of those the most recently created one (an old PR with
 // the same number elsewhere is almost never the one meant). Answers are cached: found ones for
 // good, misses for an hour (the number may not exist yet).
 import { exec } from "./host.js";
 
-const MISS_MS = 60 * 60_000;
+const MISS_MS = 10 * 60_000;
 const cache = {}; // "owner/name#N" -> { created: ISO | null, at }
 
 async function created(repo, n) {
   const k = `${repo}#${n}`, c = cache[k];
   if (c && (c.created || Date.now() - c.at < MISS_MS)) return c.created;
   const r = await exec("gh", ["api", `repos/${repo}/pulls/${n}`, "--jq", ".created_at"]);
-  cache[k] = { created: r.code === 0 ? r.stdout.trim() || null : null, at: Date.now() };
+  // Remember only a real answer: found, or GitHub saying there is no such PR. A failed call
+  // (network, rate limit) is asked again next time instead of hiding the PR for the cache's life.
+  if (r.code === 0) cache[k] = { created: r.stdout.trim() || null, at: Date.now() };
+  else if (/not found|404/i.test(r.stderr)) cache[k] = { created: null, at: Date.now() };
+  else return null;
   return cache[k].created;
 }
 

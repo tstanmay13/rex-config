@@ -8,7 +8,7 @@
 //   node tui/pad.js --selected  print the selected item's session (Cmd-Shift-G goes there)
 import { writeFileSync, readFileSync, mkdirSync, appendFileSync, renameSync } from "node:fs";
 import { execFile } from "node:child_process";
-import { join } from "node:path";
+import { join, basename, dirname } from "node:path";
 import { listRuns } from "./runs.js";
 import { forYouByRun, reviewByRun } from "./board-model.js";
 import { rexSession } from "./workstation-model.js";
@@ -74,25 +74,45 @@ const hhmm = (d = new Date()) => `${d.getHours()}:${String(d.getMinutes()).padSt
 
 // ---------- reading the world ----------
 const repos = {}; // run -> "owner/name"
+// A worktree's origin remote is the repo its work is in, exactly.
+const remotes = {}; // dir -> "owner/name" | null
+async function remoteOf(dir) {
+  if (dir in remotes) return remotes[dir];
+  const r = await exec("git", ["-C", dir, "remote", "get-url", "origin"]);
+  const m = r.code === 0 && /github\.com[:/]([^/\s]+\/[^/\s]+?)(?:\.git)?\s*$/.exec(r.stdout);
+  return (remotes[dir] = m ? m[1] : null);
+}
 async function repoOf(text, run) {
   if (run in repos) return repos[run];
-  const pull = /github\.com\/([\w.-]+\/[\w.-]+)\/pull\/\d+/.exec(text);
-  if (pull) return (repos[run] = pull[1]);
+  // The run's worktrees say exactly which repos it works in: the one most of them are in is the
+  // run's repo. The first PR link in the text is only a guess (a run that mentions a website PR
+  // first is not a website run), so it is used only when no worktree is left.
   const dirs = tables(text).units.map((u) => u.worktree).filter((w) => w?.startsWith("/"));
-  for (const d of dirs) {
-    const r = await exec("git", ["-C", d, "remote", "get-url", "origin"]);
-    const m = r.code === 0 && /github\.com[:/]([^/\s]+\/[^/\s]+?)(?:\.git)?\s*$/.exec(r.stdout);
-    if (m) return (repos[run] = m[1]);
-  }
-  return (repos[run] = null);
+  const counts = {};
+  for (const d of dirs) { const r = await remoteOf(d); if (r) counts[r] = (counts[r] ?? 0) + 1; }
+  const top = Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0];
+  if (top) return (repos[run] = top);
+  const pull = /github\.com\/([\w.-]+\/[\w.-]+)\/pull\/\d+/.exec(text);
+  return (repos[run] = pull ? pull[1] : null);
 }
 
 const verdicts = {}, promosByRepo = {};
 // The repo each run's bare "#N" is in, looked up in the background (lib/prrepo.js); a lookup
 // that lands redraws the pad. Until then the run's own repo is used.
 const prRepos = {}, prPending = new Set();
+// A unit row names its PR and worktree: the worktree's origin is the PR's repo, exactly.
+const unitRepos = {}; // "<run>#<n>" -> "owner/name", from unit rows
+async function readUnitRepos(run, text) {
+  for (const u of tables(text).units) {
+    const n = /^#(\d+)$/.exec(u.pr ?? "")?.[1];
+    if (!n || !u.worktree?.startsWith("/")) continue;
+    const r = await remoteOf(u.worktree);
+    if (r) unitRepos[`${run}#${n}`] = r;
+  }
+}
 function prRepo(run, n, candidates) {
   const k = `${run}#${n}`;
+  if (unitRepos[k]) return unitRepos[k];
   if (k in prRepos) return prRepos[k];
   if (!prPending.has(k)) {
     prPending.add(k);
@@ -120,8 +140,9 @@ async function look() {
   statsSoon(owner);
   // Every repo any open run names: where a bare "#N" may be.
   const named = Object.fromEntries(open.map((r) => [r.run, reposNamed(r.text, owner)]));
-  const everyRepo = [...new Set([...Object.values(found), ...Object.values(named).flat(), usual].filter(Boolean))];
+  const everyRepo = [...new Set([...Object.values(found), ...Object.values(named).flat(), ...Object.values(remotes), usual].filter(Boolean))];
   const candidatesOf = (run) => [found[run] ?? usual, ...(named[run] ?? []), ...everyRepo];
+  for (const r of open) await readUnitRepos(r.run, r.text);
   const repoBySession = {}, runRepo = {};
   for (const r of open) {
     const repo = found[r.run] ?? usual;
@@ -149,10 +170,12 @@ async function look() {
   // Review waits leave Waiting on others for their own ranked list.
   Object.assign(got, chase(got));
   for (const x of [...got.items, ...got.chase, ...got.waiting, ...got.working]) {
-    const repo = /github\.com\/([^/]+\/[^/]+)\/pull\//.exec(x.url ?? "")?.[1] ?? runRepo[x.run] ?? repoBySession[x.session_id] ?? usual;
+    const repo = /github\.com\/([^/]+\/[^/]+)\/pull\//.exec(x.url ?? "")?.[1] ?? (x.state && runRepo[basename(dirname(x.state))]) ?? repoBySession[x.session_id] ?? usual;
     const prRepo_ = {};
     const bare = [x.pr, ...[x.text, x.advice].filter(Boolean).join(" ").matchAll(/(?<![\w/-])#(\d{2,})\b/g)].map((m) => (Array.isArray(m) ? m[1] : m)).filter(Boolean);
-    for (const n of new Set(bare.map(String))) { const r = x.run && prRepo(x.run, n, candidatesOf(x.run)); if (r) prRepo_[n] = r; }
+    // Rows carry the run's short name; its folder (from the state path) is the full one.
+    const run = x.state ? basename(dirname(x.state)) : null;
+    for (const n of new Set(bare.map(String))) { const r = run && prRepo(run, n, candidatesOf(run)); if (r) prRepo_[n] = r; }
     if (x.pr && !x.url && (prRepo_[x.pr] ?? repo)) x.url = `https://github.com/${prRepo_[x.pr] ?? repo}/pull/${x.pr}`;
     x.links = links(x, { repo, tickets, prRepo: prRepo_ });
   }
