@@ -201,6 +201,22 @@ export function markdown({ items, chase = [], waiting, sent = [], working = [] }
   return out.join("\n") + "\n";
 }
 
+// What the pad's copy keys put on the clipboard, for pasting into Slack: `html` keeps every link
+// (Slack pastes HTML links as links; a terminal selection keeps only the visible text) and
+// `plain` writes each URL out for apps that take only text. One line per row, as the pad shows it,
+// without the run's name. `rows` is a list of pad rows, or of { heading } entries.
+const esc = (t) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+export function clip(rows) {
+  const html = [], plain = [];
+  for (const r of rows) {
+    if (r.heading) { html.push(`<b>${esc(r.heading)}</b>`); plain.push(r.heading); continue; }
+    const t = `${r.n ? `${r.n}. ` : ""}${r.kind === "answer" ? `Answer: ${r.text}` : r.text}`;
+    html.push(linked(esc(t), r.links, (k, url) => `<a href="${esc(url)}">${k}</a>`));
+    plain.push(linked(t, r.links, (k, url) => `${k} (${url})`));
+  }
+  return { html: html.join("<br>"), plain: plain.join("\n") };
+}
+
 // Links for the PR numbers and ticket ids an item mentions: { "#123": url, "ABC-12": url }.
 // `repo` is the run's "owner/name" (or null); `tickets` is { url: "...{id}...", teams?: ["ABC"] } from the
 // local links.json, so no tracker address lives in this repo.

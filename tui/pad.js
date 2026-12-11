@@ -18,7 +18,7 @@ import { mergeVerdict, promotions, forget } from "./lib/merge.js";
 import { watch } from "node:fs";
 import { ROOTS } from "./runs.js";
 import { stateHome, exec } from "./lib/host.js";
-import { collect, number, fresh, markdown, links, linked, answered, chase } from "./pad-model.js";
+import { collect, number, fresh, markdown, links, linked, answered, chase, clip } from "./pad-model.js";
 import { homedir } from "node:os";
 
 import { prStats } from "./lib/prstats.js";
@@ -285,7 +285,7 @@ function render() {
       push(`${on}${C.dim} · ${linked(wrap(`${w.text} · ${w.run}`, cols - 4)[0], w.links, osc8)}${C.off}`, i);
     });
   }
-  const foot = `${C.dim}${ui.note || "⏎ open · r refresh · answer in daily: \"2 yes\""}${C.off}`;
+  const foot = `${C.dim}${ui.note || "⏎ open · c copy line · C copy pad · r refresh · answer in daily: \"2 yes\""}${C.off}`;
   const stat = statsLine();
   const body = out.slice(0, Math.max(1, rows - (stat ? 3 : 2)));
   if (out.length > body.length) body[body.length - 1] = `${C.dim}  … ${out.length - body.length + 1} more lines in pad.md${C.off}`;
@@ -347,6 +347,29 @@ const restore = () => process.stdout.write("\x1b]7501;state=idle:app=pad\x1b\\\x
 let lastClick = { i: -1, t: 0 };
 if (process.stdin.isTTY) process.stdin.setRawMode(true);
 process.stdin.resume();
+// Copy for Slack: HTML (links kept) and plain text on the clipboard together. pbcopy writes
+// plain text only, so AppKit's pasteboard is set through osascript.
+const PASTE = `ObjC.import("AppKit");
+function run(argv) {
+  const pb = $.NSPasteboard.generalPasteboard;
+  pb.clearContents;
+  pb.setStringForType($(argv[0]), $.NSPasteboardTypeHTML);
+  pb.setStringForType($(argv[1]), $.NSPasteboardTypeString);
+}`;
+function copy(rows, what) {
+  const { html, plain } = clip(rows);
+  exec("osascript", ["-l", "JavaScript", "-e", PASTE, html, plain]).then((r) => {
+    ui.note = r.code === 0 ? `copied ${what} for Slack, links kept` : `copy failed: ${(r.stderr || "").trim().slice(0, 60)}`;
+    render();
+  });
+}
+function wholePad() {
+  const rows = [{ heading: ui.items.length ? "Waiting on you" : "Nothing needs you right now" }, ...ui.items];
+  for (const [h, l] of [["Reviews to chase", ui.chase], ["Working on what you asked", ui.working], ["Waiting on others", ui.waiting]]) {
+    if (l.length) rows.push({ heading: h }, ...l);
+  }
+  return rows;
+}
 process.stdin.on("data", (d) => {
   let k = d.toString();
   const m = /^\x1b\[<(\d+);(\d+);(\d+)([Mm])$/.exec(k);
@@ -370,6 +393,8 @@ process.stdin.on("data", (d) => {
   if (k === "j" || k === "\x1b[B") ui.sel = Math.min(ui.sel + 1, all.length - 1);
   else if (k === "k" || k === "\x1b[A") ui.sel = Math.max(ui.sel - 1, 0);
   else if (k === "r") { forget(); soon(0); return; }
+  else if (k === "c" && all[ui.sel]) { copy([all[ui.sel]], "this line"); return; }
+  else if (k === "C") { copy(wholePad(), "the pad"); return; }
   else if (k === "\r" && all[ui.sel]) { go(all[ui.sel]).then(render); }
   remember();
   render();

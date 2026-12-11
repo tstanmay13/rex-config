@@ -169,3 +169,16 @@ test("reviews to chase: only review waits, ranked not-requested, stalled, oldest
   assert.equal(c[2].text, "#905 needs one approval from an engineering CI reviewer (asked 4 Dec) — review: engineering");
   assert.deepEqual(rest.map((x) => x.pr), ["901", "906", null]); // a domain hold, a "holding it until", a no-PR wait
 });
+
+test("copy keeps links as HTML for Slack and writes URLs out in plain text", async () => {
+  const { clip } = await import("../tui/pad-model.js");
+  const u = "https://github.com/o/r/pull/901";
+  const got = clip([
+    { heading: "Reviews to chase" },
+    { text: "#901 needs a <CI> review & #9010 too", links: { "#901": u }, run: "x" },
+    { n: 2, kind: "answer", text: "pick one", links: {} },
+  ]);
+  assert.equal(got.html, `<b>Reviews to chase</b><br><a href="${u}">#901</a> needs a &lt;CI&gt; review &amp; #9010 too<br>2. Answer: pick one`);
+  assert.equal(got.plain, `Reviews to chase\n#901 (${u}) needs a <CI> review & #9010 too\n2. Answer: pick one`);
+});
+
