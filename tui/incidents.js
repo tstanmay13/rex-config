@@ -31,7 +31,12 @@ if (!S) {
 }
 const blocks = (await rex("block", "ls", "-s", S, "--json")).blocks ?? [];
 let monitor = blocks.find((b) => b.label === "monitor")?.block_id;
-const watch = blocks.find((b) => b.label === "watch")?.block_id;
+let watch = blocks.find((b) => b.label === "watch")?.block_id;
+// After a reboot Rex restores the pane but not the program in it.
+if (watch && (await exec("pgrep", ["-f", `${REPO}/tui/alert-watch.js$`])).code !== 0) {
+  await rex("block", "close", "-s", S, watch).catch(() => {});
+  watch = null;
+}
 if (!monitor && watch) {
   const m = await rex("split", "-s", S, "-b", watch, "--split", "left", "--ratio", "70", "--label", "monitor", "--focus=false", "--cwd", CWD, "--json", "--", "claude", BRIEF);
   monitor = m.block_id ?? m.block_ids?.[0];

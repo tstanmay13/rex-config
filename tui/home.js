@@ -31,7 +31,15 @@ const pane = (S, anchor, split, ratio, label, script) =>
   rex("split", "-s", S, "-b", anchor, "--split", split, "--ratio", String(ratio), "--label", label, "--focus=false", "--shell=none", "--cwd", REPO, "--json", "--", ...looped(script))
     .then((r) => r.block_id ?? r.block_ids?.[0]);
 
-// Put back whatever is missing: the pad right of daily, scratch under the pad. The board and pulse
+// Whether a looped script's node process is running. After a reboot Rex restores the panes but
+// not the programs in them: the pad's pane comes back as a plain shell.
+async function running(script) {
+  const r = await exec("pgrep", ["-f", `${REPO}/tui/${script}$`]);
+  return r.code === 0 && r.stdout.trim() !== "";
+}
+
+// Put back whatever is missing or dead: the pad right of daily, scratch under the pad. Also repairs
+// the incidents session (tui/incidents.js), so one Cmd-Shift-H after a reboot restarts everything. The board and pulse
 // (an older home) close: the pad covers them.
 async function repair(S) {
   const blocks = (await rex("block", "ls", "-s", S, "--json")).blocks ?? [];
@@ -39,9 +47,12 @@ async function repair(S) {
   for (const old of ["board", "pulse"]) if (find(old)) await rex("block", "close", "-s", S, find(old)).catch(() => {});
   const daily = find("daily");
   if (!daily) return;
-  const pad = find("pad") ?? (await pane(S, daily, "right", 50, "pad", "pad.js"));
+  let pad = find("pad");
+  if (pad && !(await running("pad.js"))) { await rex("block", "close", "-s", S, pad).catch(() => {}); pad = null; }
+  if (!pad) pad = find("scratch") ? await pane(S, find("scratch"), "above", 50, "pad", "pad.js") : await pane(S, daily, "right", 50, "pad", "pad.js");
   if (!find("scratch")) await rex("split", "-s", S, "-b", pad, "--split", "below", "--ratio", "50", "--label", "scratch", "--focus=false", "--cwd", CWD, "--", "claude");
   await api("session.resize_pane", { before_block_id: daily, after_block_id: pad, direction: "horizontal", ratio: 0.5 }, S).catch(() => {});
+  await exec(NODE, [`${REPO}/tui/incidents.js`], { timeout: 60_000 });
 }
 
 const existing = (await rex("ls", "--json")).sessions?.find((s) => s.label === HOME_LABEL);
