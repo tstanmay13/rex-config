@@ -23,6 +23,7 @@ import { homedir } from "node:os";
 
 import { prStats } from "./lib/prstats.js";
 import { repoOfPr, reposNamed } from "./lib/prrepo.js";
+import { listAgents } from "./agents.js";
 const POLL_MS = 5_000;
 const RECENT_S = 14 * 86400; // a run untouched this long is left off
 const P = (f) => join(stateHome(), f);
@@ -217,11 +218,25 @@ function statsSoon(owner) {
     if (got) { stats = { ...got, owner }; writeAtomic("pad-stats.json", JSON.stringify(stats)); render(); }
   }).catch((e) => log("PR stats failed:", e.message)).finally(() => { statsBusy = false; });
 }
+// Agents across every Rex session: how many are working, of how many open. Listing them costs
+// several rex calls per session, so it runs every 15 seconds, apart from the 5-second pass.
+let agentCount = null, agentsBusy = false;
+function countAgents() {
+  if (agentsBusy) return;
+  agentsBusy = true;
+  listAgents().then((list) => {
+    const next = { working: list.filter((a) => a.status === "working").length, all: list.length };
+    if (next.working !== agentCount?.working || next.all !== agentCount?.all) { agentCount = next; render(); }
+  }).catch((e) => log("agent count failed:", e.message)).finally(() => { agentsBusy = false; });
+}
 function statsLine() {
-  if (!stats) return null;
-  if (stats.open == null) return null; // counts saved before open PRs were counted
-  const m = stats.merged;
-  return `${C.dim}Your PRs  ${C.off}${C.green}merged${C.off}${C.dim} ${m.today} today · ${m.week} week · ${m.month} month · ${m.all} all   ${C.off}${C.blue}open now${C.off}${C.dim} ${stats.open}${C.off}`;
+  const parts = [];
+  if (stats?.open != null) { // counts saved before open PRs were counted are skipped
+    const m = stats.merged;
+    parts.push(`${C.dim}Your PRs  ${C.off}${C.green}merged${C.off}${C.dim} ${m.today} today · ${m.week} week · ${m.month} month · ${m.all} all   ${C.off}${C.blue}open now${C.off}${C.dim} ${stats.open}${C.off}`);
+  }
+  if (agentCount) parts.push(`${C.peach}agents${C.off}${C.dim} ${agentCount.working} working of ${agentCount.all}${C.off}`);
+  return parts.length ? parts.join("   ") : null;
 }
 
 function render() {
@@ -379,3 +394,5 @@ try {
 } catch {}
 runPass();
 setInterval(runPass, POLL_MS);
+countAgents();
+setInterval(countAgents, 15_000);
