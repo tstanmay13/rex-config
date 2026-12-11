@@ -47,6 +47,7 @@ Rex's own defaults, with two additions:
 | Key | Does |
 | --- | --- |
 | Cmd-Shift-H | Go home (build it if missing) and group the sidebar by priority |
+| Cmd-Shift-C | Copy the focused agent's last reply for Slack, links kept (on the pad, `c` copies a line and `C` the whole pad) |
 | Alt-arrows, Cmd-arrows, Alt-Backspace, Cmd-Backspace | Word and line moves, typed into the terminal |
 
 Everything else this config adds is in the command palette (Cmd-Shift-P), unbound: New Task Worktree, Clean Up Worktrees, Next Agent, For You, Toggle Job Board, Go to the Pad Item's Session. Run `rex keymap` to see the merged map.

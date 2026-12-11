@@ -9,6 +9,14 @@ import { readFile } from "node:fs/promises";
 
 export const home = () => homedir();
 
+// Scripts started by the Rex server (its actions) inherit launchd's short PATH, without Homebrew
+// or ~/.local/bin, so "rex", "gh" and "claude" weren't found there. Add those folders once.
+{
+  const have = (process.env.PATH ?? "").split(":");
+  const add = ["/opt/homebrew/bin", "/usr/local/bin", join(homedir(), ".local/bin")].filter((d) => !have.includes(d));
+  if (add.length) process.env.PATH = [...have.filter(Boolean), ...add].join(":");
+}
+
 // Where data lives. Overridable for tests.
 export const appHome = () =>
   process.env.REX_CONFIG_DATA ?? join(process.env.XDG_DATA_HOME ?? join(homedir(), ".local/share"), "rex-config");

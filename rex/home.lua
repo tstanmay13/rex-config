@@ -2,9 +2,10 @@
 -- an optional "overview" tab with the board and pulse. Leads stay in their own run sessions;
 -- Rex's sidebar, grouped by priority, shows which ones are waiting.
 --   Cmd-Shift-H  go home (builds the home session the first time)
+--   Cmd-Shift-C  copy the focused agent's last reply for Slack, links kept
 --   (palette) "Go to the Pad Item's Session": the run session of the item selected on the pad
 
-local NODE = os.getenv("REX_CONFIG_NODE") or "node"
+local NODE = REX_CONFIG_NODE -- init.lua
 
 local function node(script, args, timeout)
   local argv = { NODE, REX_CONFIG_REPO .. "/tui/" .. script }
@@ -36,5 +37,18 @@ rex.action {
   end,
 }
 
+rex.action {
+  name = "copy_reply", title = "Copy the Agent's Last Reply for Slack", category = "Home",
+  description = "Copy the focused Claude pane's last reply with its links, as Slack pastes them.",
+  run = function(ctx)
+    local out, r = node("copy-reply.js", { ctx.session_id, ctx.block_id })
+    if not out then
+      error(("copy-reply.js (%s, %s): %s %s"):format(tostring(ctx.session_id), tostring(ctx.block_id),
+        rex.json and rex.json.encode(r) or tostring(r), ""))
+    end
+    return true
+  end,
+}
 
 rex.bind("cmd+shift+h", "home_open")
+rex.bind("cmd+shift+c", "copy_reply")

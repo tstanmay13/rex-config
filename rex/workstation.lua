@@ -7,7 +7,7 @@
 --   Cmd-Shift-B  collapse the board to a thin strip, or open it again (and focus it)
 --   Cmd-W        on a lead in the slot column, sends it home; on daily or the board, does nothing
 
-local NODE = os.getenv("REX_CONFIG_NODE") or "node"
+local NODE = REX_CONFIG_NODE -- init.lua
 local WS = os.getenv("REX_WORKSTATION_SESSION") or "workstation"
 local DAILY = os.getenv("REX_DAILY_SESSION") or "giga-orch"
 local REX = os.getenv("REX_BIN") or "/opt/homebrew/bin/rex"

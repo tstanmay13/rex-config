@@ -14,6 +14,19 @@ local function repo_root()
 end
 REX_CONFIG_REPO = os.getenv("REX_CONFIG_REPO") or repo_root()
 
+-- The node binary for tui/ scripts. The Rex server's PATH is the short launchd one, without
+-- Homebrew, so a bare "node" isn't found there: actions that ran node failed without a word.
+local function node_bin()
+  local env = os.getenv("REX_CONFIG_NODE")
+  if env and env ~= "" then return env end
+  for _, p in ipairs({ "/opt/homebrew/bin/node", "/usr/local/bin/node" }) do
+    local f = io.open(p, "r")
+    if f then f:close(); return p end
+  end
+  return "node"
+end
+REX_CONFIG_NODE = node_bin()
+
 require("agents")   -- agent navigation and session select actions (palette)
 require("keys")     -- Rex defaults plus text-editing keys
 require("worktree") -- task worktree actions (palette)

@@ -24,6 +24,7 @@ import { homedir } from "node:os";
 import { prStats } from "./lib/prstats.js";
 import { repoOfPr, reposNamed } from "./lib/prrepo.js";
 import { listAgents } from "./agents.js";
+import { copyRich } from "./lib/clipboard.js";
 const POLL_MS = 5_000;
 const RECENT_S = 14 * 86400; // a run untouched this long is left off
 const P = (f) => join(stateHome(), f);
@@ -347,19 +348,11 @@ const restore = () => process.stdout.write("\x1b]7501;state=idle:app=pad\x1b\\\x
 let lastClick = { i: -1, t: 0 };
 if (process.stdin.isTTY) process.stdin.setRawMode(true);
 process.stdin.resume();
-// Copy for Slack: HTML (links kept) and plain text on the clipboard together. pbcopy writes
-// plain text only, so AppKit's pasteboard is set through osascript.
-const PASTE = `ObjC.import("AppKit");
-function run(argv) {
-  const pb = $.NSPasteboard.generalPasteboard;
-  pb.clearContents;
-  pb.setStringForType($(argv[0]), $.NSPasteboardTypeHTML);
-  pb.setStringForType($(argv[1]), $.NSPasteboardTypeString);
-}`;
+// Copy for Slack (lib/clipboard.js): HTML with links kept, and plain text.
 function copy(rows, what) {
   const { html, plain } = clip(rows);
-  exec("osascript", ["-l", "JavaScript", "-e", PASTE, html, plain]).then((r) => {
-    ui.note = r.code === 0 ? `copied ${what} for Slack, links kept` : `copy failed: ${(r.stderr || "").trim().slice(0, 60)}`;
+  copyRich(html, plain).then((err) => {
+    ui.note = err ? `copy failed: ${err.slice(0, 60)}` : `copied ${what} for Slack, links kept`;
     render();
   });
 }

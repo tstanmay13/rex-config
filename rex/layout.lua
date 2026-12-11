@@ -3,7 +3,7 @@
 -- Rex's own sidebar (Cmd-B) and its Activity view list the spaces and agents.
 
 local TERMINAL = "com.superlogical.terminal"
-local NODE = os.getenv("REX_CONFIG_NODE") or "node"
+local NODE = REX_CONFIG_NODE -- init.lua
 
 local function active_window(ctx)
   local v = rex.session.view{ session_id = ctx.session_id }
