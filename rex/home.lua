@@ -1,5 +1,5 @@
--- Home: daily (the one conversation you talk to) beside the pad (what needs you, numbered), plus
--- an optional "overview" tab with the board and pulse. Leads stay in their own run sessions;
+-- Home: daily (the one conversation you talk to) beside the pad (what needs you, numbered).
+-- Leads stay in their own run sessions;
 -- Rex's sidebar, grouped by priority, shows which ones are waiting.
 --   Cmd-Shift-H  go home (builds the home session the first time)
 --   Cmd-Shift-C  copy the focused agent's last reply for Slack, links kept

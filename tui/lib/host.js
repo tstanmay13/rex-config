@@ -36,8 +36,8 @@ export const exec = (cmd, args = [], opts = {}) =>
     });
   });
 
-// Shared state: one JSON file, read fresh on every call so the board, the pad and the
-// pulse (separate processes) see each other's writes. Writes go through a rename.
+// Shared state: one JSON file, read fresh on every call so separate processes see each
+// other's writes. Writes go through a rename.
 const sharedPath = () => join(appHome(), "shared.json");
 const readAll = () => {
   try { return JSON.parse(readFileSync(sharedPath(), "utf8")); } catch { return {}; }

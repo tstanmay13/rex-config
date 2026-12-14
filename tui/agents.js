@@ -16,20 +16,7 @@
 //   status   = from program_status: working/blocked/done/idle
 //   focused  = false (we do not track focus in the TUI)
 
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { exec, stateHome } from "./lib/host.js";
-
-// A lead sitting in the workstation's reply slot keeps its home session's name, so run
-// matching still finds it.
-function parked() {
-  try {
-    const d = JSON.parse(readFileSync(join(stateHome(), "workstation.json"), "utf8"));
-    const out = {};
-    for (const x of [...(d.slots ?? [d.slot]), d.daily]) if (x?.origin) out[x.block] = x.origin;
-    return out;
-  } catch { return {}; }
-}
+import { exec } from "./lib/host.js";
 
 // Pure parsing: given the JSON outputs, produce the agent list.
 // sessions: { sessions: [{ session_id, label }] }
@@ -129,11 +116,10 @@ export async function listAgents(sessionFilter) {
     if (r.code === 0) {
       const labels = {};
       try { for (const win of JSON.parse(w.stdout).windows ?? []) labels[win.window_id] = win.label; } catch {}
-      const away = parked();
       let listed = [];
       try { listed = JSON.parse(r.stdout).blocks ?? []; } catch {}
       const blocks = listed.map((b) => ({
-        ...b, window_label: away[b.block_id]?.window_label ?? labels[b.window_id] ?? "", home_label: away[b.block_id]?.session,
+        ...b, window_label: labels[b.window_id] ?? "",
       }));
       blocksMap.set(sess.session_id, blocks);
     }

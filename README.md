@@ -61,7 +61,7 @@ Cmd-Shift-H opens the **home** session (`tui/home.js` builds it the first time).
 - **Right, the pad** (`tui/pad.js`). One screen of what needs you, numbered: decisions (with the lead's advice), actions, PRs GitHub says you can merge, and approved promotions you started. Below them, dimmed, what waits on someone else. It is rebuilt within seconds of any change, from every open run's `## For you`, `## Asked by you` and `## Waiting on others`, GitHub's merge verdicts; no model is involved. A number stays with its item while it is listed. PR numbers and ticket ids are links (click them); the ticket tracker's address comes from `~/.config/rex-config/links.json`, `{"tickets": {"url": "https://tracker/issue/{id}", "teams": ["ABC"]}}`, which stays out of this repo. The same list is written to `~/.local/state/rex-config/pad.md` and `pad.json`, which is what daily reads. When something new needs you, the pad reports `blocked` to Rex (OSC 7501), so Rex's sidebar, notification and Dock badge come from Rex itself.
 - **Under the pad, scratch.** A plain Claude Code session for random questions, so they stay out of daily's context. Nothing tracks it; if you quit it, Cmd-Shift-H opens a fresh one.
 
-The board and pulse (`tui/workstation.js`, `tui/pulse.js`) are no longer on home; `node tui/home.js` closes them in an older home. They still run on their own if you start them.
+The old board, pulse and workstation are gone; `node tui/home.js` closes their panes in an older home.
 
 Leads stay in their own run sessions. Rex's sidebar grouped by priority (Cmd-Shift-H sets it) shows which ones are waiting; Cmd-Shift-G ("Go to the Pad Item's Session" in the palette) goes to the session of the item selected on the pad. Double-click on the pad also switches session when Rex's Remote Control setting is on.
 
@@ -70,8 +70,6 @@ Leads stay in their own run sessions. Rex's sidebar grouped by priority (Cmd-Shi
 **Lost agents.** `sweep` lists open runs whose lead pane is gone, which have a pane stuck at Claude Code's folder-trust prompt (flagged at once: nobody answers it), whose agents have sat at a prompt since the last sweep (it reads the screen to confirm), whose lead has been idle for 2 hours with units open, or that were punted over a day ago. Daily runs it every hour, nudges stalled leads and tells you the rest. It never answers a prompt.
 
 **Orchestrate runs** are one tab each: the lead on the left and its workers as panes beside it (orchestrate 0.2.2+), so the sidebar has one row per run. They write everything for you in `## For you` before any message, and punt with a `**Punted:** <why>` line, which the pad and board both honour.
-
-The old workstation (`rex/workstation.lua`, which pulled leads into a slot beside daily) is no longer loaded. Its code stays for now and goes once the home has run for a week.
 
 Daily keeps one `pad-wait` (`tui/pad-wait.js`) running as a background command. It reads
 `pad.json` every 5 seconds and exits when the pad lists items daily hasn't told you about, which
@@ -119,7 +117,7 @@ git config rex.worktreeBase origin/main  # default: the remote's HEAD
 | --- | --- |
 | `rex/` | `init.lua` and its modules (`keys`, `agents`, `worktree`, `layout`, `look`). This folder is `~/.config/rex`. |
 | `bin/` | `task-worktree` and `worktree-prune`, the git work behind the actions. |
-| `tui/` | The pad, home builder, board, pulse and job board. `tui/lib/` holds parsing copied unchanged from herdr-config's mods, with `host.js` standing in for the Herdr mod API. |
+| `tui/` | The pad, home builder, incident watch and job board. `tui/lib/` holds parsing copied unchanged from herdr-config's mods, with `host.js` standing in for the Herdr mod API. |
 | `skills/daily/` | The skill daily loads. |
 | `docs/rex-notes.md` | The Rex facts this relies on, checked against Rex 1.0.1. |
 

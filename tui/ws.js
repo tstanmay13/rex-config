@@ -5,7 +5,7 @@
 //
 //   ws new <slug> "<task>" [--repo DIR]   open the session and start /orchestrate in it
 //   ws new <slug> --kickoff FILE [--repo DIR]  the same, with a longer brief from FILE
-//   ws close <slug> [--force]             end a closed run: lead home from the workstation, then kill
+//   ws close <slug> [--force]             end a closed run: kill its session
 //   ws ls                                 list workstreams and what each is doing
 
 import { homedir } from "node:os";
@@ -16,12 +16,10 @@ import { exec } from "./lib/host.js";
 import { listAgents } from "./agents.js";
 import { listRuns } from "./runs.js";
 import { forYouByRun, reviewByRun } from "./board-model.js";
-import { findLeads, boardRows, needsYou, rexSession } from "./workstation-model.js";
+import { findLeads, boardRows, needsYou, rexSession } from "./lib/leads.js";
 import * as R from "./rex-moves.js";
 
 const REPO = process.env.WS_REPO || join(homedir(), "Documents/stlabs/repo");
-const NODE = process.execPath;
-const HERE = new URL(".", import.meta.url).pathname;
 const [cmd, slug, ...rest] = process.argv.slice(2);
 const flag = (n) => { const i = rest.indexOf(n); return i >= 0 ? rest[i + 1] : null; };
 const die = (m) => { console.error(`ws: ${m}`); process.exit(1); };
@@ -45,29 +43,15 @@ if (cmd === "new") {
   if ((await R.sessions()).some((s) => s.label === slug)) die(`a session named ${slug} already exists`);
   await rex("session", "new", slug, "--cwd", flag("--repo") || REPO, "--interactive", "--keep-open", "--window", "lead",
     "--", "claude", "-n", slug, task.startsWith("/orchestrate") ? task : `/orchestrate ${task}`);
-  console.log(`started ${slug}: its lead appears on the workstation board once it records its session.`);
+  console.log(`started ${slug}: its lead shows on the pad once it records its session.`);
 } else if (cmd === "close") {
   if (!slug) die("ws close <slug>");
   const sess = (await R.sessions()).find((s) => s.label === slug);
   if (!sess) die(`no session named ${slug}`);
-  const { runs, row } = await runFor(slug);
+  const { runs } = await runFor(slug);
   const open = runs.filter((r) => !/^\*\*Closed:\*\*/m.test(r.text ?? ""));
   if (open.length && !rest.includes("--force")) {
     die(`${open.map((r) => r.run).join(", ")} is still open. Ask its lead to close the run first, or pass --force to end it anyway.`);
-  }
-  // The lead may be in the workstation's slot column: send it home first, or killing the run's
-  // session would leave it running in the workstation.
-  const lead = row?.block ?? rexSession(runs[0]?.text ?? "")?.lead;
-  if (lead) {
-    const at = await R.locate(lead);
-    if (at && at.session_id !== sess.session_id) {
-      await exec(NODE, [join(HERE, "workstation.js"), "--home", lead]);
-      for (let i = 0; i < 30; i++) {
-        await new Promise((r) => setTimeout(r, 1000));
-        if ((await R.locate(lead))?.session_id === sess.session_id) break;
-        if (i === 29) die(`the lead (${lead}) did not get home from ${at.label}; nothing was closed`);
-      }
-    }
   }
   await rex("session", "kill", sess.session_id);
   console.log(`closed ${slug}.`);

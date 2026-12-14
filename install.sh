@@ -10,7 +10,7 @@ if ! command -v rex >/dev/null 2>&1; then
   command -v brew >/dev/null || { echo "Homebrew is needed: https://brew.sh"; exit 1; }
   brew install --cask rex-app
 fi
-command -v node >/dev/null || { echo "Node 20+ is needed for the job board and the workstation (brew install node)"; exit 1; }
+command -v node >/dev/null || { echo "Node 20+ is needed for the pad and the job board (brew install node)"; exit 1; }
 
 say "Config: ~/.config/rex -> $REPO/rex"
 CFG="${XDG_CONFIG_HOME:-$HOME/.config}/rex"

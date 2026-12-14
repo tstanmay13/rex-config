@@ -11,7 +11,7 @@ import { execFile } from "node:child_process";
 import { join, basename, dirname } from "node:path";
 import { listRuns } from "./runs.js";
 import { forYouByRun, reviewByRun } from "./board-model.js";
-import { rexSession } from "./workstation-model.js";
+import { rexSession } from "./lib/leads.js";
 import { tables, section, decisions, reportsIn } from "./lib/state.js";
 import { loadPunted } from "./lib/punted.js";
 import { mergeVerdict, promotions, forget, me, reportErrors } from "./lib/merge.js";
