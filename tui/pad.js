@@ -14,7 +14,7 @@ import { forYouByRun, reviewByRun } from "./board-model.js";
 import { rexSession } from "./workstation-model.js";
 import { tables, section, decisions, reportsIn } from "./lib/state.js";
 import { loadPunted } from "./lib/punted.js";
-import { mergeVerdict, promotions, forget, me } from "./lib/merge.js";
+import { mergeVerdict, promotions, forget, me, reportErrors } from "./lib/merge.js";
 import { watch } from "node:fs";
 import { ROOTS } from "./runs.js";
 import { stateHome, exec } from "./lib/host.js";
@@ -125,6 +125,13 @@ function prRepo(run, n, candidates) {
   return null;
 }
 // Your GitHub login, asked once (a failure asks again next pass).
+// GitHub failures go to pad.log, at most once per key every 10 minutes.
+const errLogged = {};
+reportErrors((key, e) => {
+  if (Date.now() - (errLogged[key] ?? 0) < 10 * 60_000) return;
+  errLogged[key] = Date.now();
+  log(`GitHub ask failed (${key}):`, String(e?.message ?? e).split("\n")[0].slice(0, 200));
+});
 let myLogin = null;
 async function look() {
   if (!myLogin) myLogin = await me().catch(() => null);

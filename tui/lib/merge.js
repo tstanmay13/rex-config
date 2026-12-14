@@ -13,13 +13,23 @@ export function forget() {
   for (const k of [...cache.keys()]) if (!k.startsWith("repo:")) cache.delete(k);
 }
 
+// A failed ask keeps the last good value and asks again after RETRY_MS, not after the full TTL,
+// and is reported through onError (the pad logs it to pad.log).
+const RETRY_MS = 30_000;
+let onError = () => {};
+export const reportErrors = (fn) => { onError = fn; };
+
 async function cached(key, ttl, load) {
   const c = cache.get(key);
   if (c?.pending) return c.pending;
   if (c && Date.now() - c.at < ttl) return c.value;
   const pending = load().then(
     (value) => { cache.set(key, { at: Date.now(), value }); return value; },
-    () => { cache.set(key, { at: Date.now(), value: c?.value ?? null }); return c?.value ?? null; },
+    (e) => {
+      try { onError(key, e); } catch {}
+      cache.set(key, { at: Date.now() - ttl + Math.min(RETRY_MS, ttl), value: c?.value ?? null });
+      return c?.value ?? null;
+    },
   );
   cache.set(key, { ...(c ?? {}), pending });
   return pending;
