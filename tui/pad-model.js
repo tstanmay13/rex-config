@@ -94,7 +94,12 @@ export function collect({ runs = [], forYou = {}, review = {}, verdicts = {}, pr
 // on others. Without a verdict yet, the run's own list stands (`mine`: it was under For you).
 function prRow(base, x, v, mine, me = null) {
   const what = tidy(x.ask, x.pr).split(/\s+[—–]\s+/)[0];
-  const row = { ...base, key: `pr:${x.pr}`, pr: x.pr, url: x.url ?? null };
+  const row = { ...base, key: `pr:${x.pr}`, pr: x.pr, url: x.url ?? null, sha: x.sha ?? null, head: v?.head ?? null };
+  // A merge line names the commit its verifier checked ("[U3 @abc1234]"). When the PR's head has
+  // moved since, what would merge wasn't checked: it waits for the lead to check it again.
+  if (mine && x.sha && v?.head && !v.head.toLowerCase().startsWith(x.sha)) {
+    return ["waiting", { ...row, ask: x.ask, why: "changed since it was checked", text: `#${x.pr} ${what} — changed since it was checked (checked ${x.sha.slice(0, 7)}, now ${v.head.slice(0, 7)}); the lead checks it again` }];
+  }
   // A waiting line becomes "Merge #N" only when what it waits on is a review GitHub would let the
   // human bypass. One held for anything else (a domain, a promotion, another PR) stays waiting:
   // the lead's hold outranks GitHub saying the merge is allowed.

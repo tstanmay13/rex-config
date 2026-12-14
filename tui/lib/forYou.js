@@ -20,6 +20,8 @@ export function forYouItems(run, parsed, word, prOf) {
       const prs = [...new Set([...text.matchAll(/(?<![\w\/])#(\d{3,})\b/g)].map((m) => m[1]).concat(Object.keys(links)))];
       return {
         run, key: `f:${text}`, word: /^(approve|merge)\b/i.test(text) ? "ready" : "needs-you",
+        // "[U3 @abc1234]": the commit the verifier checked, for a merge line.
+        sha: (/@([0-9a-f]{7,40})\b/i.exec(tag) ?? [])[1]?.toLowerCase() ?? null,
         unit: tag, pr: prs[0] ?? null, prs, links, url: links[prs[0]] ?? null, ask: text, todo: true,
       };
     }).sort((a, b) => WORDS.indexOf(a.word) - WORDS.indexOf(b.word));

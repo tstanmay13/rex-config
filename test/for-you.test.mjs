@@ -76,4 +76,7 @@ assert.deepEqual(notice("r", nf), { title: "r: 1 for you", body: "Merge #18784 â
 const h = items(withSection(["Approve layerone#744 and #18791 [U2]", "Approve and merge #19037: https://github.com/o/r/pull/19037"]));
 assert.deepEqual(h.map((x) => x.prs), [["18791"], ["19037"]]);
 assert.equal(h[1].links["19037"], "https://github.com/o/r/pull/19037");
+// A merge line's tag can carry the commit its verifier checked.
+const v = items(withSection(["Merge #950 the parser [U3 @ABC1234]", "Merge #951 the docs [U4]"]));
+assert.deepEqual(v.map((x) => x.sha), ["abc1234", null]);
 console.log("for-you: all tests passed");

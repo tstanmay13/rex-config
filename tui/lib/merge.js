@@ -61,7 +61,7 @@ const team = (info, key) => cached(`team:${key}`, REPO_TTL, async () => {
   return { name: t.slug, logins: members.map((m) => m.login) };
 });
 
-const FIELDS = "state,isDraft,mergeable,files,reviews,statusCheckRollup,author,baseRefName";
+const FIELDS = "state,isDraft,mergeable,files,reviews,statusCheckRollup,author,baseRefName,headRefOid";
 
 // The verdict on PR `n` of `repo` ("owner/name"): { state, why } from merge-model's verdict(),
 // or null when GitHub can't be asked (offline, no gh auth): the board then keeps what the run

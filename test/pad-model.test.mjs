@@ -277,3 +277,23 @@ test("verdicts keyed by run: the same PR number in two runs' repos doesn't colli
   const got = collect({ runs: [{ run: "a" }, { run: "b" }], review, verdicts });
   assert.deepEqual([...got.items, ...got.waiting].map((x) => [x.run, x.pr]), [["b", "920"]]);
 });
+
+test("a merge line whose PR moved since it was checked isn't offered; one still at the checked commit is", () => {
+  const forYou = { r: [
+    { ask: "Merge #940 the parser [U1 @abc1234]", unit: "U1 @abc1234", sha: "abc1234", pr: "940" },
+    { ask: "Merge #941 the docs [U2 @def5678]", unit: "U2 @def5678", sha: "def5678", pr: "941" },
+  ] };
+  const verdicts = { 940: { state: "merge", head: "abc1234ffff" }, 941: { state: "merge", head: "0000000aaaa" } };
+  const got = collect({ runs: [{ run: "r" }], forYou, verdicts });
+  assert.deepEqual(got.items.map((x) => [x.pr, x.sha]), [["940", "abc1234"]]);
+  assert.match(got.waiting[0].text, /#941 .*changed since it was checked \(checked def5678, now 0000000\)/);
+});
+
+test("a moved PR waits for its lead, not in Reviews to chase", async () => {
+  const { chase } = await import("../tui/pad-model.js");
+  const forYou = { r: [{ ask: "Merge #941 the docs [U2 @def5678]", unit: "U2 @def5678", sha: "def5678", pr: "941" }] };
+  const got = collect({ runs: [{ run: "r" }], forYou, verdicts: { 941: { state: "merge", head: "0000000aaaa" } } });
+  const c = chase(got);
+  assert.equal(c.chase.length, 0);
+  assert.equal(c.waiting.length, 1);
+});
