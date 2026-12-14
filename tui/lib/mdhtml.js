@@ -51,3 +51,19 @@ export function lastReply(jsonl) {
   }
   return texts.join("\n\n");
 }
+
+// The part of a reply worth pasting: a draft written as a "> " quote block, without the quote
+// marks. Daily writes each message the human will send that way, so the copy holds the draft
+// alone, not the reply around it. With no quote block, the whole reply.
+export function draftOf(md) {
+  const blocks = [];
+  let cur = null;
+  for (const line of md.split("\n")) {
+    const q = /^\s*>\s?(.*)$/.exec(line);
+    if (q) (cur ??= []).push(q[1]);
+    else if (cur) { blocks.push(cur.join("\n")); cur = null; }
+  }
+  if (cur) blocks.push(cur.join("\n"));
+  return blocks.length ? blocks.join("\n\n") : md;
+}
+

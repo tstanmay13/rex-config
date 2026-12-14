@@ -41,6 +41,10 @@ If there's no write-up, build the same five parts from the item's `state` file (
 
 Every PR, ticket, run page or other URL you mention is a markdown link, so the human can click it: `[#123](https://github.com/owner/repo/pull/123)`, `[ABC-12](https://tracker/issue/ABC-12)`. Take the URL from the item's `links` or `url` in `pad.json`. For one that isn't there, get it with `gh pr view <n> --json url` (in the run's repo), or from `~/.config/rex-config/links.json` (`tickets.url` with `{id}`). Never write a bare `#123` or ticket id.
 
+### Drafts the human will send (Slack, GitHub, email)
+
+Write each draft as a `>` quote block, with its links as markdown links inside it like everywhere else, and one draft per reply. The human copies it with **Cmd-Shift-C** in your pane: that copies only the quote block, with every link kept as a link, ready to paste into Slack. Don't add lines that spell the URLs out for them ("In Slack, link the PR numbers: …"), and don't repeat the draft in a code block. End with one line: "Cmd-Shift-C copies the draft." If the reply has no quote block, Cmd-Shift-C copies the whole reply.
+
 ## Answer by number
 
 When the human answers like `2 yes`, `1 hold until Thursday`, `3 merge`, `4 done`, or `2 and 5 yes`, read `pad.json` again first (it may have changed) and find each item by `n`. If the number isn't there, or the text doesn't match what they seem to mean, ask.

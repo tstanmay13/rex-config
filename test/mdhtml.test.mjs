@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mdToHtml, lastReply } from "../tui/lib/mdhtml.js";
+import { mdToHtml, lastReply, draftOf } from "../tui/lib/mdhtml.js";
 
 test("markdown links, bare URLs, bold and code become Slack-pastable HTML", () => {
   const html = mdToHtml("**Done.** See [#901](https://github.com/o/r/pull/901) and https://x.test/a?b=1&c=2\n- run `a <b>`\n2. next");
@@ -23,3 +23,10 @@ test("the last reply is every assistant text after the human's last message", ()
   ].join("\n");
   assert.equal(lastReply(jsonl), "Checking.\n\nAnswer.");
 });
+
+test("a quoted draft is copied alone, without the reply around it", () => {
+  const reply = "Here's the draft:\n\n> was thinking we extend [#901](https://x.test/901)\n> ok if we do that?\n\n**Pad**\n3. Do: ask Alex";
+  assert.equal(draftOf(reply), "was thinking we extend [#901](https://x.test/901)\nok if we do that?");
+  assert.equal(draftOf("no draft here"), "no draft here");
+});
+
