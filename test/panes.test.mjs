@@ -16,3 +16,8 @@ test("nodeBin: REX_CONFIG_NODE wins; never a Cellar path when a stable one exist
   delete process.env.REX_CONFIG_NODE;
   assert.doesNotMatch(nodeBin(), /\/Cellar\//);
 });
+
+test("isClaude: Claude running a command is still Claude", () => {
+  assert.equal(isClaude({ foreground: { argv0: "bash", path: "/bin/bash" }, ancestors: [{ argv0: "claude", path: "/x/claude/versions/2" }, { argv0: "-zsh" }] }), true);
+  assert.equal(isClaude({ foreground: { argv0: "-zsh" }, ancestors: [{ argv0: "login" }] }), false);
+});

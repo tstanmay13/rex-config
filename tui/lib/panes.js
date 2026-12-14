@@ -20,9 +20,11 @@ export async function paneRunsScript(session, block, script) {
   return r.code === 0 && r.stdout.includes(script);
 }
 
-// Whether a pane's foreground program is Claude Code (its argv0 is "claude"; the binary lives
-// under ~/.local/share/claude/versions/).
-export const isClaude = (p) => p?.foreground?.argv0 === "claude" || /\/claude\/versions\//.test(p?.foreground?.path ?? "");
+// Whether Claude Code runs in the pane: its foreground program, or a parent of it (while Claude
+// runs a command, that command can be the foreground). Claude's argv0 is "claude"; the binary
+// lives under ~/.local/share/claude/versions/.
+const claudeProc = (x) => x?.argv0 === "claude" || /\/claude\/versions\//.test(x?.path ?? "");
+export const isClaude = (p) => !!p && [p.foreground, ...(p.ancestors ?? [])].some(claudeProc);
 
 // The node to start looped scripts with. process.execPath is inside one Homebrew version's Cellar
 // folder, which disappears when Homebrew upgrades node, and the loop then fails forever.

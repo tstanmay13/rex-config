@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { homedir, userInfo } from "node:os";
 import { exec, stateHome } from "./lib/host.js";
 import { newAlerts } from "./lib/alerts.js";
+import { paneProcess, isClaude } from "./lib/panes.js";
 
 const SESSION = process.env.REX_INCIDENTS_SESSION || "incidents";
 const cfgPath = join(homedir(), ".config", "rex-config", "incidents.json");
@@ -34,17 +35,28 @@ async function monitorPane() {
   return b ? { session: s.session_id, block: b.block_id } : null;
 }
 
+// Start the monitor session's missing parts (tui/incidents.js), and give Claude time to start.
+async function rebuild() {
+  await exec(process.execPath, [new URL("./incidents.js", import.meta.url).pathname]);
+  await sleep(10_000);
+  return monitorPane();
+}
+
+// Type the lines into the monitor agent's pane. Returns false (the caller keeps the alert and
+// retries) unless they were sent to a pane running Claude Code: after a reboot the pane comes
+// back as a plain shell, and typing an alert there runs it as a command.
 async function tell(lines) {
-  let p = await monitorPane();
-  if (!p) {
-    // The agent's pane was closed: start a fresh one (tui/incidents.js), and give Claude time to start.
-    await exec(process.execPath, [new URL("./incidents.js", import.meta.url).pathname]);
-    await sleep(10_000);
-    p = await monitorPane();
-  }
+  let p = await monitorPane() ?? await rebuild();
   if (!p) { say("couldn't find or start the monitor pane; will retry"); return false; }
-  await exec("rex", ["send", "-s", p.session, "-b", p.block, lines.join(" ¶ ")]);
-  await exec("rex", ["send-key", "-s", p.session, "-b", p.block, "enter"]);
+  if (!isClaude(await paneProcess(p.session, p.block))) {
+    // incidents.js replaces a monitor pane that isn't running Claude Code.
+    say("the monitor pane isn't running Claude Code; rebuilding it");
+    p = await rebuild();
+    if (!p || !isClaude(await paneProcess(p.session, p.block))) { say("the monitor pane still isn't running Claude Code; will retry"); return false; }
+  }
+  const sent = await exec("rex", ["send", "-s", p.session, "-b", p.block, lines.join(" ¶ ")]);
+  const enter = sent.code === 0 ? await exec("rex", ["send-key", "-s", p.session, "-b", p.block, "enter"]) : sent;
+  if (enter.code !== 0) { say(`couldn't type into the monitor pane (${(enter.stderr || "").trim().slice(0, 120)}); will retry`); return false; }
   return true;
 }
 
@@ -63,13 +75,15 @@ for (;;) {
   let fail = null;
   for (let page = 0; ; page++) {
     let res;
+    let body;
+    // A request that hangs would stop the watch without a word, so each one gets 20 seconds.
     try {
-      res = await fetch(`${api}?${new URLSearchParams({ query: cfg.query, per_page: "100", page: String(page) })}`, { headers: { "DD-API-KEY": keys.a, "DD-APPLICATION-KEY": keys.b } });
-    } catch (e) { fail = { wait: every * 3, why: `Datadog unreachable: ${e.message}` }; break; }
-    if (res.status === 429) { const w = Number(res.headers.get("x-ratelimit-reset") ?? 60); fail = { wait: w * 1000, why: `Datadog rate limit: waiting ${w}s` }; break; }
-    if (res.status === 401 || res.status === 403) { keys = null; fail = { wait: 60_000, why: `Datadog refused the keys (${res.status}); re-reading them in a minute` }; break; }
-    if (!res.ok) { fail = { wait: every * 3, why: `Datadog answered ${res.status}: ${(await res.text()).slice(0, 200)}` }; break; }
-    const body = await res.json();
+      res = await fetch(`${api}?${new URLSearchParams({ query: cfg.query, per_page: "100", page: String(page) })}`, { headers: { "DD-API-KEY": keys.a, "DD-APPLICATION-KEY": keys.b }, signal: AbortSignal.timeout(20_000) });
+      if (res.status === 429) { const w = Number(res.headers.get("x-ratelimit-reset") ?? 60); fail = { wait: w * 1000, why: `Datadog rate limit: waiting ${w}s` }; break; }
+      if (res.status === 401 || res.status === 403) { keys = null; fail = { wait: 60_000, why: `Datadog refused the keys (${res.status}); re-reading them in a minute` }; break; }
+      if (!res.ok) { fail = { wait: every * 3, why: `Datadog answered ${res.status}: ${(await res.text()).slice(0, 200)}` }; break; }
+      body = await res.json();
+    } catch (e) { fail = { wait: every * 3, why: `Datadog unreachable or answered badly: ${e.message}` }; break; }
     monitors.push(...(body.monitors ?? []));
     if (page + 1 >= (body.metadata?.page_count ?? 1)) break;
   }

@@ -7,7 +7,7 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { exec } from "./lib/host.js";
-import { paneRunsScript, nodeBin } from "./lib/panes.js";
+import { paneRunsScript, nodeBin, paneProcess, isClaude } from "./lib/panes.js";
 
 const LABEL = process.env.REX_INCIDENTS_SESSION || "incidents";
 const REPO = new URL("..", import.meta.url).pathname.replace(/\/$/, "");
@@ -37,6 +37,11 @@ let watch = blocks.find((b) => b.label === "watch")?.block_id;
 if (watch && !(await paneRunsScript(S, watch, `${REPO}/tui/alert-watch.js`))) {
   await rex("block", "close", "-s", S, watch).catch(() => {});
   watch = null;
+}
+// The same for the monitor: a pane with no Claude Code in it would get alerts typed in as commands.
+if (monitor && !isClaude(await paneProcess(S, monitor))) {
+  await rex("block", "close", "-s", S, monitor).catch(() => {});
+  monitor = null;
 }
 if (!monitor && watch) {
   const m = await rex("split", "-s", S, "-b", watch, "--split", "left", "--ratio", "70", "--label", "monitor", "--focus=false", "--cwd", CWD, "--json", "--", "claude", BRIEF);
