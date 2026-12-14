@@ -36,7 +36,15 @@ for (;;) {
     if (got.length) {
       saveSeen(seen, got.map((x) => x.key));
       console.log(`New on the pad (${got.length}):`);
-      for (const x of got) console.log(`${x.n}. [${x.kind}] ${x.text} — ${x.run}${x.state ? ` · state: ${x.state}` : ""}`);
+      for (const x of got) {
+        console.log(`${x.n}. [${x.kind}] ${x.text} — ${x.run}${x.state ? ` · state: ${x.state}` : ""}`);
+        if (x.advice) console.log(`   lead recommends: ${x.advice}`);
+        // The start of its Decisions entry; the whole entry is the item's `detail` in pad.json.
+        const lines = (x.detail ?? "").split("\n").filter((l) => l.trim() && !/^###\s/.test(l));
+        for (const l of lines.slice(0, 3)) console.log(`   | ${l.length > 200 ? `${l.slice(0, 200)}…` : l}`);
+        if (lines.length > 3) console.log(`   | … (${lines.length - 3} more lines: the item's detail in pad.json)`);
+        if (x.kind === "decide" && !x.detail) console.log("   (no Decisions entry: build one from the state file, and ask the lead to write it)");
+      }
       process.exit(0);
     }
   }

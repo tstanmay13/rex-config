@@ -224,6 +224,30 @@ export function markdown({ items, chase = [], waiting, sent = [], working = [] }
   return out.join("\n") + "\n";
 }
 
+// The Pad block daily ends every reply with, from pad.json, so the human sees the same numbers
+// the pad shows and daily never writes it from memory. Every item on one line with its links;
+// "(new)" on items not in `prevKeys` (the keys the last block showed; null: mark nothing);
+// the other lists only as counts. Returns { text, keys }.
+export function padBlock({ items = [], chase = [], waiting = [], working = [], sent = [] }, prevKeys = null) {
+  const prev = prevKeys && new Set(prevKeys);
+  const out = ["**Pad**", ""];
+  if (!items.length) out.push("Nothing needs you.");
+  for (const x of items) {
+    const tail = [x.run, x.why, x.advice].filter(Boolean).join(" · ");
+    const isNew = prev && !prev.has(x.key) && !(x.alias && prev.has(x.alias));
+    const text = x.text.replace(/\s*\[[^\]]+\]\s*$/, ""); // the [tag] is for agents
+    out.push(linked(`${x.n}. ${x.kind === "answer" ? `Answer: ${text}` : text}${tail ? ` — ${tail}` : ""}${isNew ? " (new)" : ""}`, x.links, md));
+  }
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  const also = [
+    plural(working.length + sent.length, "in progress", "in progress"),
+    plural(waiting.length, "waiting on others", "waiting on others"),
+    plural(chase.length, "review to chase", "reviews to chase"),
+  ];
+  out.push("", `Also on the pad: ${also.join(", ")}.`);
+  return { text: out.join("\n") + "\n", keys: items.map((x) => x.key) };
+}
+
 // What the pad's copy keys put on the clipboard, for pasting into Slack: `html` keeps every link
 // (Slack pastes HTML links as links; a terminal selection keeps only the visible text) and
 // `plain` writes each URL out for apps that take only text. One line per row, as the pad shows it,

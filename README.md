@@ -76,6 +76,13 @@ Daily keeps one `pad-wait` (`tui/pad-wait.js`) running as a background command. 
 `pad.json` every 5 seconds and exits when the pad lists items daily hasn't told you about, which
 wakes daily to explain them without being asked; it doesn't type into daily's pane.
 
+Daily ends each reply with the output of `pad-render` (`tui/pad-render.js`): every pad item with its
+number and links, "(new)" on items the last reply didn't show, and the other lists as counts. It
+reads `pad.json`, so daily never writes the pad from memory.
+
+Each pad item whose For you line ends in a tag (`[D3]`) carries its run's `### D3 …` Decisions
+entry as `detail` in `pad.json`. In the pad, the selected item previews it and `v` shows all of it.
+
 ### Incident monitor
 
 `incidents` builds a separate Rex session (not on home): a Claude Code pane that loads the

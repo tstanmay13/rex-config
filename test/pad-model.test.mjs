@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { collect, number, fresh, markdown, splitAdvice, isQuestion, links, linked, answered } from "../tui/pad-model.js";
+import { collect, number, fresh, markdown, splitAdvice, isQuestion, links, linked, answered, padBlock } from "../tui/pad-model.js";
 
 const run = { run: "2026-12-09-alpha", session_id: "session:a", lead: "block:a" };
 const fy = (ask, pr = null) => ({ ask, pr, url: pr ? `https://github.com/o/r/pull/${pr}` : null });
@@ -235,4 +235,20 @@ test("'Approve and merge #N' is a merge item and keeps its tag", () => {
   const x = [...got.items, ...got.waiting].find((i) => i.pr === "905");
   assert.equal(x.key, "pr:905");
   assert.equal(x.tag, "P1");
+});
+
+test("padBlock: numbered items with links, (new) only against a previous render, the rest as counts", () => {
+  const pad = {
+    items: [
+      { key: "pr:901", n: 1, kind: "merge", text: "Merge #901", run: "x", why: "GitHub lets you merge it", links: { "#901": "https://example.test/pull/901" } },
+      { key: "t:r:D2", alias: "f:r:Pick? [D2]", n: 3, kind: "decide", text: "Pick?", run: "r", advice: "I'd pick A" },
+    ],
+    chase: [{}], waiting: [{}, {}], working: [{}], sent: [{}],
+  };
+  const first = padBlock(pad, null);
+  assert.equal(first.text, "**Pad**\n\n1. Merge [#901](https://example.test/pull/901) — x · GitHub lets you merge it\n3. Pick? — r · I'd pick A\n\nAlso on the pad: 2 in progress, 2 waiting on others, 1 review to chase.\n");
+  assert.deepEqual(first.keys, ["pr:901", "t:r:D2"]);
+  const later = padBlock(pad, ["f:r:Pick? [D2]"]);   // shown before under its text key
+  assert.match(later.text, /1\. Merge .* \(new\)\n3\. Pick\? — r · I'd pick A\n/);
+  assert.match(padBlock({ items: [] }).text, /Nothing needs you\./);
 });

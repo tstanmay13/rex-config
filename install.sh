@@ -43,6 +43,8 @@ say "sweep command (runs whose agents look lost, stuck or paused; daily runs it 
 ln -sfn "$REPO/tui/sweep.js" "$HOME/.local/bin/sweep"
 say "pad-wait command (daily runs it in the background: exits when the pad has items daily hasn't told you about): ~/.local/bin/pad-wait"
 ln -sfn "$REPO/tui/pad-wait.js" "$HOME/.local/bin/pad-wait"
+say "pad-render command (prints the Pad block daily ends each reply with, from pad.json): ~/.local/bin/pad-render"
+ln -sfn "$REPO/tui/pad-render.js" "$HOME/.local/bin/pad-render"
 say "incidents command (build the incident monitor session; needs ~/.config/rex-config/incidents.json): ~/.local/bin/incidents"
 ln -sfn "$REPO/tui/incidents.js" "$HOME/.local/bin/incidents"
 
