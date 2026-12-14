@@ -111,7 +111,8 @@ export async function listAgents(sessionFilter) {
   // 1. List sessions
   const sessResult = await exec("rex", ["ls", "--json"]);
   if (sessResult.code !== 0) return [];
-  const sessData = JSON.parse(sessResult.stdout);
+  let sessData;
+  try { sessData = JSON.parse(sessResult.stdout); } catch { return []; }
   let sessions = sessData.sessions ?? [];
   if (sessionFilter) {
     sessions = sessions.filter((s) => s.label === sessionFilter);
@@ -129,7 +130,9 @@ export async function listAgents(sessionFilter) {
       const labels = {};
       try { for (const win of JSON.parse(w.stdout).windows ?? []) labels[win.window_id] = win.label; } catch {}
       const away = parked();
-      const blocks = (JSON.parse(r.stdout).blocks ?? []).map((b) => ({
+      let listed = [];
+      try { listed = JSON.parse(r.stdout).blocks ?? []; } catch {}
+      const blocks = listed.map((b) => ({
         ...b, window_label: away[b.block_id]?.window_label ?? labels[b.window_id] ?? "", home_label: away[b.block_id]?.session,
       }));
       blocksMap.set(sess.session_id, blocks);

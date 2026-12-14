@@ -47,6 +47,7 @@ Rex's own defaults, with two additions:
 | Key | Does |
 | --- | --- |
 | Cmd-Shift-H | Go home (build it if missing) and group the sidebar by priority |
+| Cmd-Shift-G | Go to the session of the item selected on the pad |
 | Cmd-Shift-C | Copy the focused agent's last reply for Slack, links kept (on the pad, `c` copies a line and `C` the whole pad) |
 | Alt-arrows, Cmd-arrows, Alt-Backspace, Cmd-Backspace | Word and line moves, typed into the terminal |
 
@@ -62,7 +63,7 @@ Cmd-Shift-H opens the **home** session (`tui/home.js` builds it the first time).
 
 The board and pulse (`tui/workstation.js`, `tui/pulse.js`) are no longer on home; `node tui/home.js` closes them in an older home. They still run on their own if you start them.
 
-Leads stay in their own run sessions. Rex's sidebar grouped by priority (Cmd-Shift-H sets it) shows which ones are waiting; "Go to the Pad Item's Session" in the palette goes to the session of the item selected on the pad. Double-click on the pad also switches session when Rex's Remote Control setting is on.
+Leads stay in their own run sessions. Rex's sidebar grouped by priority (Cmd-Shift-H sets it) shows which ones are waiting; Cmd-Shift-G ("Go to the Pad Item's Session" in the palette) goes to the session of the item selected on the pad. Double-click on the pad also switches session when Rex's Remote Control setting is on.
 
 **Who can merge.** `can-merge <PR>` prints GitHub's answer: `merge` (you can merge, bypassing any rule you're allowed to), `checks` (checks still running) or `blocked` (a rule you can't bypass, a conflict, failing checks). The pad, the board and the leads all use this one verdict, so a run never decides for itself that a PR needs someone else's review.
 

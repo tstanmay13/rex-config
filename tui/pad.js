@@ -50,7 +50,7 @@ if (process.argv[2] === "--answered") {
 if (process.argv[2] === "--selected") {
   const pad = readJson("pad.json", { items: [] });
   const sel = readJson("pad-selected.json", {});
-  const it = [...pad.items, ...(pad.waiting ?? [])].find((x) => x.key === sel.key);
+  const it = [...pad.items, ...(pad.chase ?? []), ...(pad.waiting ?? [])].find((x) => x.key === sel.key);
   console.log(it?.session_id ?? "");
   process.exit(0);
 }
@@ -262,7 +262,7 @@ function statsSoon(owner) {
   }).catch((e) => log("PR stats failed:", e.message)).finally(() => { statsBusy = false; });
 }
 // Agents across every Rex session: how many are working, of how many open. Listing them costs
-// several rex calls per session, so it runs every 15 seconds, apart from the 5-second pass.
+// several rex calls per session (about a hundred in all), so it runs once a minute.
 let agentCount = null, agentsBusy = false;
 function countAgents() {
   if (agentsBusy) return;
@@ -496,4 +496,4 @@ try {
 runPass();
 setInterval(runPass, POLL_MS);
 countAgents();
-setInterval(countAgents, 15_000);
+setInterval(countAgents, 60_000);

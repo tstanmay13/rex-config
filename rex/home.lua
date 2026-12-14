@@ -52,3 +52,4 @@ rex.action {
 
 rex.bind("cmd+shift+h", "home_open")
 rex.bind("cmd+shift+c", "copy_reply")
+rex.bind("cmd+shift+g", "home_go")
