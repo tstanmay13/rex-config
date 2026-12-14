@@ -49,14 +49,16 @@ export function collect({ runs = [], forYou = {}, review = {}, verdicts = {}, pr
       const tag = tagOf(x), textKey = `f:${r.run}:${x.ask}`;
       const id = tag && uses[tag] === 1 ? { key: `t:${r.run}:${tag}`, alias: textKey, tag } : { key: textKey, tag: tag || null };
       const { text, advice } = splitAdvice(x.ask ?? "");
-      // "Merge #N …" or "Approve #N …" only: "Approve posting the question on #N?" is a decision.
-      const isMerge = x.pr && new RegExp(`^(merge|approve)\\s+(pr\\s+)?#${x.pr}\\b`, "i").test(text);
+      // "Merge #N …", "Approve #N …" or "Approve and merge #N …" only: "Approve posting the question
+      // on #N?" is a decision.
+      const isMerge = x.pr && new RegExp(`^(merge|approve(\\s+and\\s+merge)?)\\s+(pr\\s+)?#${x.pr}\\b`, "i").test(text);
       // Only a merge item is done when its PR merges; another item may just mention the PR.
       if (isMerge && v && (v.state === "merged" || v.state === "closed")) continue;
       if (isMerge) {
         if (seenPr.has(x.pr)) continue;
         seenPr.add(x.pr);
-        place(prRow(base, x, v, true));
+        // Its tag or text key is the alias, so an item read as a "do" item before keeps its number.
+        place(prRow({ ...base, tag: tag || null, alias: id.key }, x, v, true));
         continue;
       }
       items.push({ ...base, ...id, kind: /^incident:/i.test(text) ? "incident" : isQuestion(x.ask) ? "decide" : "do", text, advice, pr: x.pr ?? null, url: x.url ?? null, why: "" });

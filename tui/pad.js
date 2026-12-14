@@ -6,13 +6,13 @@
 // sidebar, notification and Dock badge come from Rex itself.
 //   node tui/pad.js             the pane (runs in the home session)
 //   node tui/pad.js --selected  print the selected item's session (Cmd-Shift-G goes there)
-import { writeFileSync, readFileSync, mkdirSync, appendFileSync, renameSync } from "node:fs";
+import { writeFileSync, readFileSync, mkdirSync, appendFileSync, renameSync, existsSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { join, basename, dirname } from "node:path";
 import { listRuns } from "./runs.js";
 import { forYouByRun, reviewByRun } from "./board-model.js";
 import { rexSession } from "./workstation-model.js";
-import { tables, section } from "./lib/state.js";
+import { tables, section, decisions, reportsIn } from "./lib/state.js";
 import { loadPunted } from "./lib/punted.js";
 import { mergeVerdict, promotions, forget } from "./lib/merge.js";
 import { watch } from "node:fs";
@@ -25,6 +25,7 @@ import { prStats } from "./lib/prstats.js";
 import { repoOfPr, reposNamed } from "./lib/prrepo.js";
 import { listAgents } from "./agents.js";
 import { copyRich } from "./lib/clipboard.js";
+import { mdToHtml } from "./lib/mdhtml.js";
 const POLL_MS = 5_000;
 const RECENT_S = 14 * 86400; // a run untouched this long is left off
 const P = (f) => join(stateHome(), f);
@@ -168,6 +169,17 @@ async function look() {
     }).catch(() => {});
   }
   const got = collect({ runs, forYou, review, verdicts, promos: Object.values(promosByRepo).flat(), asked });
+  // Each tagged item carries its Decisions entry, so "what is 3" is answered without a trip to
+  // the lead, and the report files that entry names.
+  const entries = Object.fromEntries(open.map((r) => [r.run.replace(/^\d{4}-\d{2}-\d{2}-/, ""), { dir: dirname(r.path), by: decisions(r.text) }]));
+  for (const x of got.items) {
+    const e = x.tag && entries[x.run];
+    const detail = e?.by[x.tag];
+    if (!detail) continue;
+    x.detail = detail;
+    const refs = reportsIn(detail).map((p) => join(e.dir, p)).filter((p) => existsSync(p));
+    if (refs.length) x.detailRefs = refs;
+  }
   const tickets = readLinks();
   // Review waits leave Waiting on others for their own ranked list.
   Object.assign(got, chase(got));
@@ -240,7 +252,27 @@ function statsLine() {
   return parts.length ? parts.join("   ") : null;
 }
 
+// A Decisions entry without its `### TAG title` heading, blank lines dropped.
+const preview = (detail) => detail.split("\n").filter((l) => l.trim() && !/^###\s/.test(l));
+
+// `v` on an item with a detail: its whole Decisions entry, until `v` or Esc.
+function renderDetail(x) {
+  const cols = process.stdout.columns || 60, rows = process.stdout.rows || 30;
+  const out = [`${C.bold}${String(x.n).padStart(2)}. ${x.text.replace(/\s*\[[^\]]+\]\s*$/, "")}${C.off}`, `${C.dim}${x.run}${x.tag ? ` ${x.tag}` : ""}${x.advice ? ` · ${x.advice}` : ""}${C.off}`, ""];
+  for (const l of x.detail.split("\n")) {
+    const head = /^###\s/.test(l);
+    for (const w of wrap(l.replace(/^###\s+/, ""), cols - 2, "  ")) out.push(head ? `${C.bold}${w}${C.off}` : `${C.text}${linked(w, x.links, osc8)}${C.off}`);
+  }
+  if (x.detailRefs?.length) { out.push(""); for (const r of x.detailRefs) out.push(`${C.dim}report: ${osc8(r, `file://${r}`)}${C.off}`); }
+  const body = out.slice(0, rows - 1);
+  if (out.length > body.length) body[body.length - 1] = `${C.dim}  … ${out.length - body.length + 1} more lines: see pad.json or the run's state.md${C.off}`;
+  process.stdout.write("\x1b[H" + body.map((l) => l + "\x1b[K").join("\r\n") + "\x1b[J" + `\x1b[${rows};1H${C.dim}v or esc back · c copy this detail · ⏎ open${C.off}\x1b[K`);
+}
+
 function render() {
+  const viewing = ui.view && selectable().find((x) => x.key === ui.view && x.detail);
+  if (viewing) { ui.lineMap = {}; renderDetail(viewing); return; }
+  ui.view = null;
   const cols = process.stdout.columns || 60, rows = process.stdout.rows || 30;
   const out = [], map = {};
   const push = (s, i) => { if (i != null) map[out.length + 1] = i; out.push(s); };
@@ -256,6 +288,12 @@ function render() {
     wrap(text, cols - 4, "    ").forEach((l, j) => push(`${j ? on : head}${C.text}${linked(l, x.links, osc8)}${C.off}`, i));
     const tail = [tag ? `${x.run} ${tag}` : x.run, x.why, x.advice].filter(Boolean).join(" · ");
     for (const l of wrap(tail, cols - 4, "    ")) push(`${on}    ${C.dim}${linked(l.trimStart(), x.links, osc8)}${C.off}`, i);
+    // The selected item previews its Decisions entry; `v` shows all of it.
+    if (on && x.detail) {
+      const lines = preview(x.detail);
+      for (const l of lines.slice(0, 2)) push(`${on}    ${C.dim}│ ${l.length > cols - 7 ? `${l.slice(0, cols - 8)}…` : l}${C.off}`, i);
+      push(`${on}    ${C.dim}│ v: full detail${lines.length > 2 ? ` (${lines.length} lines)` : ""}${C.off}`, i);
+    }
   });
   if (ui.chase.length) {
     push("");
@@ -286,7 +324,7 @@ function render() {
       push(`${on}${C.dim} · ${linked(wrap(`${w.text} · ${w.run}`, cols - 4)[0], w.links, osc8)}${C.off}`, i);
     });
   }
-  const foot = `${C.dim}${ui.note || "⏎ open · c copy line · C copy pad · r refresh · answer in daily: \"2 yes\""}${C.off}`;
+  const foot = `${C.dim}${ui.note || "⏎ open · v detail · c copy line · C copy pad · r refresh · answer in daily: \"2 yes\""}${C.off}`;
   const stat = statsLine();
   const body = out.slice(0, Math.max(1, rows - (stat ? 3 : 2)));
   if (out.length > body.length) body[body.length - 1] = `${C.dim}  … ${out.length - body.length + 1} more lines in pad.md${C.off}`;
@@ -357,6 +395,12 @@ function copy(rows, what) {
     render();
   });
 }
+function copyDetail(x) {
+  copyRich(mdToHtml(x.detail), x.detail).then((err) => {
+    ui.note = err ? `copy failed: ${err.slice(0, 60)}` : "copied this detail for Slack, links kept";
+    render();
+  });
+}
 function wholePad() {
   const rows = [{ heading: ui.items.length ? "Waiting on you" : "Nothing needs you right now" }, ...ui.items];
   for (const [h, l] of [["Reviews to chase", ui.chase], ["Working on what you asked", ui.working], ["Waiting on others", ui.waiting]]) {
@@ -387,6 +431,13 @@ process.stdin.on("data", (d) => {
   if (k === "j" || k === "\x1b[B") ui.sel = Math.min(ui.sel + 1, all.length - 1);
   else if (k === "k" || k === "\x1b[A") ui.sel = Math.max(ui.sel - 1, 0);
   else if (k === "r") { forget(); soon(0); return; }
+  else if (k === "v" || (k === "\x1b" && ui.view)) {
+    const it = all[ui.sel];
+    if (ui.view || k === "\x1b") ui.view = null;
+    else if (it?.detail) ui.view = it.key;
+    else ui.note = "no detail for this one: its lead hasn't written a Decisions entry";
+  }
+  else if (k === "c" && ui.view && all[ui.sel]?.detail) { copyDetail(all[ui.sel]); return; }
   else if (k === "c" && all[ui.sel]) { copy([all[ui.sel]], "this line"); return; }
   else if (k === "C") { copy(wholePad(), "the pad"); return; }
   else if (k === "\r" && all[ui.sel]) { go(all[ui.sel]).then(render); }

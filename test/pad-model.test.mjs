@@ -229,3 +229,10 @@ test("an answered mark survives its item being missing for a pass, for a day", a
   assert.equal(back.sent.length, 1);
   assert.deepEqual(answered([], marks, MARK_MS + 1).marks, {});
 });
+
+test("'Approve and merge #N' is a merge item and keeps its tag", () => {
+  const got = collect({ runs: [{ run: "r" }], forYou: { r: [{ ask: "Approve and merge #905 — promotes the worker [P1]", unit: "P1", pr: "905" }] }, verdicts: { 905: { state: "open", mergeable: true, why: "GitHub lets you merge it" } } });
+  const x = [...got.items, ...got.waiting].find((i) => i.pr === "905");
+  assert.equal(x.key, "pr:905");
+  assert.equal(x.tag, "P1");
+});

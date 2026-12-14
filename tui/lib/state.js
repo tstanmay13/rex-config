@@ -105,3 +105,30 @@ export function section(md, heading) {
   }
   return out;
 }
+
+// A run's `## Decisions` entries by tag: { D3: "<markdown>" }. An entry is a `### <TAG> <title>`
+// heading and everything up to the next heading; its tag is the heading's first word. The lead
+// writes the question, background, options and recommendation there, and a For you line ending in
+// [D3] points at it. Entries sharing a tag are joined. Each is cut to `max` lines.
+export function decisions(md, max = 60) {
+  const lines = String(md ?? "").split("\n");
+  const at = lines.findIndex((l) => l.trim().toLowerCase() === "## decisions");
+  if (at < 0) return {};
+  const out = {};
+  let tag = null;
+  for (const l of lines.slice(at + 1)) {
+    if (/^##\s/.test(l)) break;
+    const h = /^###\s+(\S+)/.exec(l);
+    if (h) { tag = h[1].replace(/[:.,]+$/, ""); out[tag] = out[tag] ? `${out[tag]}\n\n${l}` : l; continue; }
+    if (tag) out[tag] += `\n${l}`;
+  }
+  for (const k of Object.keys(out)) {
+    const body = out[k].replace(/\s+$/, "").split("\n");
+    out[k] = body.length > max ? [...body.slice(0, max), `… (${body.length - max} more lines in state.md)`].join("\n") : body.join("\n");
+  }
+  return out;
+}
+
+// Report files a detail names (reports/16-live-pass.md), so a reader can open the full write-up.
+export const reportsIn = (text = "") => [...new Set([...String(text).matchAll(/(?<![\w/])reports\/[\w.\/-]+\.(?:md|html|json)/g)].map((m) => m[0]))];
+
