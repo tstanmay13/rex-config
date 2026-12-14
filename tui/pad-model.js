@@ -37,8 +37,17 @@ export function collect({ runs = [], forYou = {}, review = {}, verdicts = {}, pr
       const [what, status] = line.split(/\s+[—–]\s+/, 2);
       working.push({ ...base, key: `a:${r.run}:${what}`, text: what.replace(/\s*\[[^\]]+\]\s*$/, ""), status: (status ?? "").replace(/\s*\[[^\]]+\]\s*$/, "") });
     }
+    // An item's identity is its run and tag ("[D3]", first word), so a lead can reword the line
+    // without the item getting a new number or losing its answer. A tag used twice in the run, or
+    // no tag, falls back to the text. `alias` is the text key, which numbers, answered marks and
+    // pad-wait's seen list were keyed by before tags.
+    const tagOf = (x) => String(x.unit ?? "").trim().split(/\s+/)[0];
+    const uses = {};
+    for (const x of forYou[r.run] ?? []) { const t = tagOf(x); if (t) uses[t] = (uses[t] ?? 0) + 1; }
     for (const x of forYou[r.run] ?? []) {
       const v = x.pr ? verdicts[x.pr] : null;
+      const tag = tagOf(x), textKey = `f:${r.run}:${x.ask}`;
+      const id = tag && uses[tag] === 1 ? { key: `t:${r.run}:${tag}`, alias: textKey, tag } : { key: textKey, tag: tag || null };
       const { text, advice } = splitAdvice(x.ask ?? "");
       // "Merge #N …" or "Approve #N …" only: "Approve posting the question on #N?" is a decision.
       const isMerge = x.pr && new RegExp(`^(merge|approve)\\s+(pr\\s+)?#${x.pr}\\b`, "i").test(text);
@@ -50,7 +59,7 @@ export function collect({ runs = [], forYou = {}, review = {}, verdicts = {}, pr
         place(prRow(base, x, v, true));
         continue;
       }
-      items.push({ ...base, key: `f:${r.run}:${x.ask}`, kind: /^incident:/i.test(text) ? "incident" : isQuestion(x.ask) ? "decide" : "do", text, advice, pr: x.pr ?? null, url: x.url ?? null, why: "" });
+      items.push({ ...base, ...id, kind: /^incident:/i.test(text) ? "incident" : isQuestion(x.ask) ? "decide" : "do", text, advice, pr: x.pr ?? null, url: x.url ?? null, why: "" });
     }
     for (const x of review[r.run] ?? []) {
       // A blocker with no PR (a ticket, another team, a person) waits as the lead wrote it.
@@ -157,11 +166,24 @@ export function chase({ waiting = [], items = [], working = [] }, now = new Date
 const tidy = (ask = "", pr) => ask.replace(new RegExp(`^.*?#${pr}\\s*(?:[—–-]\\s*)?`), "").replace(/\s*\[[^\]]+\]\s*$/, "").trim();
 const tidyMerge = (text, pr) => `Merge #${pr} ${tidy(text, pr)}`.trim();
 
-// Give each item its number. prev: { key: n } from the last rewrite. Returns { items (sorted, with
-// n), numbers (the map to keep) }.
-export function number(items, prev = {}) {
-  const keep = {}, used = new Set();
-  for (const x of items) if (prev[x.key] && !used.has(prev[x.key])) { keep[x.key] = prev[x.key]; used.add(prev[x.key]); }
+// Give each item its number. prev: { key: n } from the last rewrite; seen: { key: ms } when each
+// key was last listed. A key that drops out keeps its number for HOLD_MS, so an item that leaves
+// for a pass or two (a restart before GitHub answers, a lead rewriting its state.md) comes back
+// as the same number instead of taking the lowest free one. Returns { items (sorted, with n),
+// numbers (listed and held keys), seen }.
+export const HOLD_MS = 15 * 60_000;
+export function number(items, prev = {}, seen = {}, now = Date.now()) {
+  const keep = {}, used = new Set(), last = {};
+  for (const x of items) {
+    const p = prev[x.key] ?? (x.alias ? prev[x.alias] : undefined);
+    if (p && !used.has(p)) { keep[x.key] = p; used.add(p); }
+    last[x.key] = now;
+  }
+  const held = {};
+  for (const [k, n] of Object.entries(prev)) {
+    if (k in keep || used.has(n) || !(now - (seen[k] ?? 0) < HOLD_MS)) continue;
+    held[k] = n; used.add(n); last[k] = seen[k];
+  }
   let next = 1;
   const order = [...items].sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind));
   for (const x of order) {
@@ -171,11 +193,10 @@ export function number(items, prev = {}) {
   }
   const sorted = order.map((x) => ({ ...x, n: keep[x.key] }))
     .sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || a.n - b.n);
-  return { items: sorted, numbers: keep };
+  return { items: sorted, numbers: { ...held, ...keep }, seen: last };
 }
 
-// Keys listed now that weren't before: what the pad flags as new.
-export const fresh = (items, prevKeys = []) => { const p = new Set(prevKeys); return items.filter((x) => !p.has(x.key)); };
+export const fresh = (items, prevKeys = []) => { const p = new Set(prevKeys); return items.filter((x) => !p.has(x.key) && !(x.alias && p.has(x.alias))); };
 
 
 // The pad as markdown, for pad.md (daily and you read the same thing).
@@ -254,12 +275,18 @@ const md = (k, url) => `[${k}](${url})`;
 
 // Items the human has answered in daily (`pad.js --answered N …`) leave the numbered list at once
 // and wait, dimmed, until the lead removes them from its For you. `marks` is { key: { answer, at } };
-// a mark whose item has gone is dropped. Returns { items, sent, marks }.
-export function answered(items, marks = {}) {
+// a mark whose item has gone is dropped after MARK_MS. Returns { items, sent, marks }.
+export const MARK_MS = 24 * 3600_000;
+export function answered(items, marks = {}, now = Date.now()) {
   const keep = {}, sent = [], open = [];
   for (const x of items) {
-    const m = marks[x.key];
-    if (m) { keep[x.key] = m; sent.push({ ...x, answer: m.answer }); } else open.push(x);
+    const k = x.key in marks ? x.key : x.alias && x.alias in marks ? x.alias : null;
+    if (k) { keep[x.key] = marks[k]; sent.push({ ...x, answer: marks[k].answer }); } else open.push(x);
+  }
+  // A mark whose item is missing this pass (checks restarting, a state.md mid-write) is kept for a
+  // day, so the item doesn't come back as unanswered when it reappears.
+  for (const [k, m] of Object.entries(marks)) {
+    if (!(k in keep) && !Object.values(keep).includes(m) && now - Date.parse(m.at) < MARK_MS) keep[k] = m;
   }
   return { items: open, sent, marks: keep };
 }

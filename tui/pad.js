@@ -320,18 +320,19 @@ async function pass() {
   try {
     const got = await look();
     const prev = readJson("pad-state.json", { numbers: {} });
-    const numbered = number(got.items, prev.numbers);
+    // A state file from before `seen` existed: treat every saved number as just seen, so none is lost.
+    const numbered = number(got.items, prev.numbers, prev.seen ?? Object.fromEntries(Object.keys(prev.numbers).map((k) => [k, Date.now()])));
     const { items, sent, marks } = answered([...numbered.items].sort((a, b) => a.n - b.n), readJson("pad-answered.json", {}));
     const { waiting, working } = got, toChase = got.chase ?? [], numbers = numbered.numbers;
     writeAtomic("pad-answered.json", JSON.stringify(marks, null, 2));
-    const isNew = fresh(items, Object.keys(prev.numbers)).length > 0;
+    const isNew = fresh(items, Object.keys(prev.numbers)).length > 0; // held keys count as known
     const at = hhmm();
     const md = markdown({ items, chase: toChase, waiting, sent, working }, at);
     const json = JSON.stringify({ at: new Date().toISOString(), items, chase: toChase, sent, working, waiting }, null, 2);
     const changed = md.replace(/ · \d+:\d+/, "") !== (readJson("pad-state.json", {}).md ?? "");
     writeAtomic("pad.json", json);
     if (changed) { writeAtomic("pad.md", md); log("pad changed:", items.length, "for you,", waiting.length, "waiting"); }
-    writeFileSync(P("pad-state.json"), JSON.stringify({ numbers, md: md.replace(/ · \d+:\d+/, "") }));
+    writeFileSync(P("pad-state.json"), JSON.stringify({ numbers, seen: numbered.seen, md: md.replace(/ · \d+:\d+/, "") }));
     const key = selectable()[ui.sel]?.key;
     Object.assign(ui, { items, chase: toChase, waiting, sent, working, at });
     const i = selectable().findIndex((x) => x.key === key);

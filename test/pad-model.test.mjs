@@ -182,3 +182,50 @@ test("copy keeps links as HTML for Slack and writes URLs out in plain text", asy
   assert.equal(got.plain, `Reviews to chase\n#901 (${u}) needs a <CI> review & #9010 too\n2. Answer: pick one`);
 });
 
+
+test("a tagged item keeps its key, number and answer when the lead rewords it", () => {
+  const runs = [{ run: "2026-01-01-x", state: "/r/x/state.md" }];
+  const fy = (ask, unit) => ({ ask, unit, pr: null });
+  const before = collect({ runs, forYou: { "2026-01-01-x": [fy("Decide the channel model? [D3]", "D3")] } });
+  const after = collect({ runs, forYou: { "2026-01-01-x": [fy("Decide which channel model to use? [D3]", "D3")] } });
+  assert.equal(before.items[0].key, "t:2026-01-01-x:D3");
+  assert.equal(after.items[0].key, before.items[0].key);
+  // Numbers and marks saved under the old text key carry over through the alias.
+  const old = { [`f:2026-01-01-x:Decide which channel model to use? [D3]`]: 4 };
+  assert.equal(number(after.items, old).items[0].n, 4);
+  const marks = { [`f:2026-01-01-x:Decide which channel model to use? [D3]`]: { answer: "yes", at: 1 } };
+  assert.equal(answered(after.items, marks).sent.length, 1);
+  assert.equal(fresh(after.items, [`f:2026-01-01-x:Decide which channel model to use? [D3]`]).length, 0);
+});
+
+test("a tag used twice in one run, or no tag, keys by text", () => {
+  const runs = [{ run: "r" }];
+  const got = collect({ runs, forYou: { r: [
+    { ask: "Do one thing [U1]", unit: "U1" }, { ask: "Do another [U1]", unit: "U1" }, { ask: "Do untagged", unit: "" },
+  ] } });
+  assert.deepEqual(got.items.map((x) => x.key), ["f:r:Do one thing [U1]", "f:r:Do another [U1]", "f:r:Do untagged"]);
+});
+
+test("an item that drops out for a pass comes back with its number; after the hold it doesn't", async () => {
+  const { HOLD_MS } = await import("../tui/pad-model.js");
+  const a = { key: "pr:901", kind: "merge" }, b = { key: "pr:902", kind: "merge" };
+  const first = number([a, b], {}, {}, 0);
+  assert.deepEqual(first.items.map((x) => x.n), [1, 2]);
+  const gone = number([b], first.numbers, first.seen, 5_000);       // a missing for one pass
+  assert.equal(gone.items[0].n, 2);
+  const back = number([a, b], gone.numbers, gone.seen, 10_000);
+  assert.deepEqual(back.items.map((x) => [x.key, x.n]), [["pr:901", 1], ["pr:902", 2]]);
+  const later = number([b], back.numbers, back.seen, 10_000 + HOLD_MS + 1);
+  assert.equal("pr:901" in later.numbers, false);
+});
+
+test("an answered mark survives its item being missing for a pass, for a day", async () => {
+  const { MARK_MS } = await import("../tui/pad-model.js");
+  const at = new Date(0).toISOString();
+  const marks = { "pr:901": { answer: "merge", at } };
+  const gone = answered([], marks, 1000);
+  assert.deepEqual(Object.keys(gone.marks), ["pr:901"]);
+  const back = answered([{ key: "pr:901", kind: "merge" }], gone.marks, 2000);
+  assert.equal(back.sent.length, 1);
+  assert.deepEqual(answered([], marks, MARK_MS + 1).marks, {});
+});
