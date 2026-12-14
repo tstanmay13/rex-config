@@ -270,3 +270,10 @@ test("held: punted, don't-merge and non-review waits hold; review waits don't", 
   assert.equal(held("#914 — waits on code owners"), false);
   assert.equal(held("#914 — waits on the domain move"), true);
 });
+
+test("verdicts keyed by run: the same PR number in two runs' repos doesn't collide", () => {
+  const review = { a: [{ ask: "#920 first thing — review [U1]", pr: "920" }], b: [{ ask: "#920 other repo's thing — review [U2]", pr: "920" }] };
+  const verdicts = { "a#920": { state: "merged" }, "b#920": { state: "blocked", why: "needs review" } };
+  const got = collect({ runs: [{ run: "a" }, { run: "b" }], review, verdicts });
+  assert.deepEqual([...got.items, ...got.waiting].map((x) => [x.run, x.pr]), [["b", "920"]]);
+});

@@ -24,13 +24,15 @@ export function splitAdvice(text = "") {
 export const isQuestion = (text = "") => /^decide\b/i.test(text) || /\?\s*(\[[^\]]*\])?\s*$/.test(splitAdvice(text).text);
 
 // runs: [{ run, session_id, lead }] (open, not punted). forYou: forYouByRun() items by run.
-// review: reviewByRun() by run. verdicts: { pr: mergeVerdict() }. promos: promotionRows().
+// review: reviewByRun() by run. verdicts: { "<run>#<pr>": mergeVerdict() }. promos: promotionRows().
 // Returns { items: [{ key, kind, run, text, advice, pr, url, why, session_id, lead }], waiting: [...] }.
 // asked: { run: ["<what you asked> — <status>", ...] } from each run's `## Asked by you`.
 // Work you handed out (a run's `## Asked by you`) goes in `working`.
 // me: the human's GitHub login, when known: a waiting PR someone else wrote is never offered to merge.
 export function collect({ runs = [], forYou = {}, review = {}, verdicts = {}, promos = [], asked = {}, me = null }) {
   const items = [], waiting = [], working = [], seenPr = new Set();
+  // verdicts are keyed "<run>#<pr>" (the run's repo), or by the bare number in older callers.
+  const verdictOf = (run, pr) => verdicts[`${run}#${pr}`] ?? verdicts[pr];
   const place = ([where, row]) => (where === "items" ? items : waiting).push(row);
   for (const r of runs) {
     const base = { run: short(r.run), state: r.state ?? null, session_id: r.session_id ?? null, lead: r.lead ?? null };
@@ -46,7 +48,7 @@ export function collect({ runs = [], forYou = {}, review = {}, verdicts = {}, pr
     const uses = {};
     for (const x of forYou[r.run] ?? []) { const t = tagOf(x); if (t) uses[t] = (uses[t] ?? 0) + 1; }
     for (const x of forYou[r.run] ?? []) {
-      const v = x.pr ? verdicts[x.pr] : null;
+      const v = x.pr ? verdictOf(r.run, x.pr) : null;
       const tag = tagOf(x), textKey = `f:${r.run}:${x.ask}`;
       const id = tag && uses[tag] === 1 ? { key: `t:${r.run}:${tag}`, alias: textKey, tag } : { key: textKey, tag: tag || null };
       const { text, advice } = splitAdvice(x.ask ?? "");
@@ -68,7 +70,7 @@ export function collect({ runs = [], forYou = {}, review = {}, verdicts = {}, pr
       // A blocker with no PR (a ticket, another team, a person) waits as the lead wrote it.
       if (!x.pr) { waiting.push({ ...base, key: `w:${r.run}:${x.ask}`, text: x.ask }); continue; }
       if (seenPr.has(x.pr)) continue;
-      const v = verdicts[x.pr];
+      const v = verdictOf(r.run, x.pr);
       if (v && (v.state === "merged" || v.state === "closed")) continue;
       seenPr.add(x.pr);
       place(prRow(base, x, v, false, me));

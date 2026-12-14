@@ -78,15 +78,22 @@ const hhmm = (d = new Date()) => `${d.getHours()}:${String(d.getMinutes()).padSt
 // ---------- reading the world ----------
 const repos = {}; // run -> "owner/name"
 // A worktree's origin remote is the repo its work is in, exactly.
-const remotes = {}; // dir -> "owner/name" | null
+// A miss (no worktree yet, no PR link yet) is asked again after MISS_MS instead of kept forever.
+const remotes = {}; // dir -> "owner/name"
+const missed = {}; // dir or "run:<run>" -> when it was last not found
+const MISS_MS = 10 * 60_000;
+const recentMiss = (k) => Date.now() - (missed[k] ?? 0) < MISS_MS;
 async function remoteOf(dir) {
   if (dir in remotes) return remotes[dir];
+  if (recentMiss(dir)) return null;
   const r = await exec("git", ["-C", dir, "remote", "get-url", "origin"]);
   const m = r.code === 0 && /github\.com[:/]([^/\s]+\/[^/\s]+?)(?:\.git)?\s*$/.exec(r.stdout);
-  return (remotes[dir] = m ? m[1] : null);
+  if (!m) { missed[dir] = Date.now(); return null; }
+  return (remotes[dir] = m[1]);
 }
 async function repoOf(text, run) {
   if (run in repos) return repos[run];
+  if (recentMiss(`run:${run}`)) return null;
   // The run's worktrees say exactly which repos it works in: the one most of them are in is the
   // run's repo. The first PR link in the text is only a guess (a run that mentions a website PR
   // first is not a website run), so it is used only when no worktree is left.
@@ -96,9 +103,18 @@ async function repoOf(text, run) {
   const top = Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0];
   if (top) return (repos[run] = top);
   const pull = /github\.com\/([\w.-]+\/[\w.-]+)\/pull\/\d+/.exec(text);
-  return (repos[run] = pull ? pull[1] : null);
+  if (!pull) { missed[`run:${run}`] = Date.now(); return null; }
+  return (repos[run] = pull[1]);
 }
 
+// GitHub asks still out. Just after the pad starts, before any verdict is back, a For you merge
+// line would show as mergeable on the lead's word and leave seconds later, waking daily for
+// nothing: so for STARTUP_MS the pad keeps the files it wrote last until the asks are answered.
+const STARTUP_MS = 30_000, startedAt = Date.now();
+let outstanding = 0;
+const asking = (p) => { outstanding++; return p.finally(() => { outstanding--; }); };
+const settling = () => Date.now() - startedAt < STARTUP_MS && outstanding > 0;
+// verdicts: "<run>#<pr>" -> mergeVerdict(), since two repos can have a PR with the same number.
 const verdicts = {}, promosByRepo = {};
 // The repo each run's bare "#N" is in, looked up in the background (lib/prrepo.js); a lookup
 // that lands redraws the pad. Until then the run's own repo is used.
@@ -165,10 +181,11 @@ async function look() {
     if (sid) repoBySession[sid] = repo;
     const prs = [...(forYou[r.run] ?? []), ...(review[r.run] ?? [])].map((x) => x.pr).filter(Boolean);
     // A verdict that changes redraws at once instead of waiting for the next pass.
-    for (const pr of new Set(prs)) mergeVerdict(prRepo(r.run, pr, candidatesOf(r.run)) ?? repo, pr).then((v) => {
+    for (const pr of new Set(prs)) asking(mergeVerdict(prRepo(r.run, pr, candidatesOf(r.run)) ?? repo, pr)).then((v) => {
       if (!v) return;
-      const changed = verdicts[pr]?.state !== v.state || verdicts[pr]?.why !== v.why;
-      verdicts[pr] = v;
+      const k = `${r.run}#${pr}`;
+      const changed = verdicts[k]?.state !== v.state || verdicts[k]?.why !== v.why;
+      verdicts[k] = v;
       if (changed) soon();
     }).catch(() => {});
     if (!(repo in promosByRepo)) promosByRepo[repo] = [];
@@ -178,7 +195,10 @@ async function look() {
       if (changed) soon();
     }).catch(() => {});
   }
-  const got = collect({ runs, forYou, review, verdicts, promos: Object.values(promosByRepo).flat(), asked, me: myLogin });
+  // Promotions only from the repos open runs are in now.
+  const live = new Set(Object.values(runRepo));
+  const promos = Object.entries(promosByRepo).filter(([repo]) => live.has(repo)).flatMap(([, l]) => l);
+  const got = collect({ runs, forYou, review, verdicts, promos, asked, me: myLogin });
   // Each tagged item carries its Decisions entry, so "what is 3" is answered without a trip to
   // the lead, and the report files that entry names.
   const entries = Object.fromEntries(open.map((r) => [r.run.replace(/^\d{4}-\d{2}-\d{2}-/, ""), { dir: dirname(r.path), by: decisions(r.text) }]));
@@ -367,6 +387,7 @@ for (const ev of ["uncaughtException", "unhandledRejection"]) process.on(ev, (e)
 async function pass() {
   try {
     const got = await look();
+    if (settling()) { soon(1000); return; }
     const prev = readJson("pad-state.json", { numbers: {} });
     // A state file from before `seen` existed: treat every saved number as just seen, so none is lost.
     const numbered = number(got.items, prev.numbers, prev.seen ?? Object.fromEntries(Object.keys(prev.numbers).map((k) => [k, Date.now()])));
