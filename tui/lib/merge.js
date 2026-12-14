@@ -79,7 +79,7 @@ export async function mergeVerdict(repo, n) {
 }
 
 // Your GitHub login, for the promotions you started.
-const me = () => cached("me", REPO_TTL, async () => (await gh(["api", "user"])).login);
+export const me = () => cached("me", REPO_TTL, async () => (await gh(["api", "user"])).login);
 
 // The repo's open promotions that you started (see promotionRows), cached for a minute; []
 // when GitHub can't be asked.

@@ -252,3 +252,21 @@ test("padBlock: numbered items with links, (new) only against a previous render,
   assert.match(later.text, /1\. Merge .* \(new\)\n3\. Pick\? — r · I'd pick A\n/);
   assert.match(padBlock({ items: [] }).text, /Nothing needs you\./);
 });
+
+test("a waiting PR someone else wrote is never offered to merge; yours is", () => {
+  const review = { r: [{ ask: "Alex's #911 and #912 merging — then we start option 1 [NX]", pr: "911" }, { ask: "#913 the new parser — needs a review from the core team [U2]", pr: "913" }] };
+  const verdicts = { 911: { state: "merge", author: "alex" }, 913: { state: "merge", author: "me-dev" } };
+  const got = collect({ runs: [{ run: "r" }], review, verdicts, me: "Me-Dev" });
+  assert.deepEqual(got.items.map((x) => x.pr), ["913"]);
+  assert.deepEqual(got.waiting.map((x) => x.pr), ["911"]);
+});
+
+test("held: punted, don't-merge and non-review waits hold; review waits don't", async () => {
+  const { held } = await import("../tui/pad-model.js");
+  assert.equal(held("#914 (approval actions) — punted by you; waits on Alex's audit of how useful approval actions are (agreed in a thread)"), true);
+  assert.equal(held("#914 — approved, but don't merge yet"), true);
+  assert.equal(held("#914 — waits on the platform team's review"), false);
+  assert.equal(held("#914 — waiting for approval"), false);
+  assert.equal(held("#914 — waits on code owners"), false);
+  assert.equal(held("#914 — waits on the domain move"), true);
+});

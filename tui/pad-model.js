@@ -28,7 +28,8 @@ export const isQuestion = (text = "") => /^decide\b/i.test(text) || /\?\s*(\[[^\
 // Returns { items: [{ key, kind, run, text, advice, pr, url, why, session_id, lead }], waiting: [...] }.
 // asked: { run: ["<what you asked> — <status>", ...] } from each run's `## Asked by you`.
 // Work you handed out (a run's `## Asked by you`) goes in `working`.
-export function collect({ runs = [], forYou = {}, review = {}, verdicts = {}, promos = [], asked = {} }) {
+// me: the human's GitHub login, when known: a waiting PR someone else wrote is never offered to merge.
+export function collect({ runs = [], forYou = {}, review = {}, verdicts = {}, promos = [], asked = {}, me = null }) {
   const items = [], waiting = [], working = [], seenPr = new Set();
   const place = ([where, row]) => (where === "items" ? items : waiting).push(row);
   for (const r of runs) {
@@ -70,7 +71,7 @@ export function collect({ runs = [], forYou = {}, review = {}, verdicts = {}, pr
       const v = verdicts[x.pr];
       if (v && (v.state === "merged" || v.state === "closed")) continue;
       seenPr.add(x.pr);
-      place(prRow(base, x, v, false));
+      place(prRow(base, x, v, false, me));
     }
   }
   for (const p of promos) {
@@ -89,13 +90,15 @@ export function collect({ runs = [], forYou = {}, review = {}, verdicts = {}, pr
 // Where a PR goes, decided by GitHub's verdict (tui/lib/merge.js), never by what the run wrote
 // about reviews: you can merge → for you; checks still running or a rule you can't bypass → waiting
 // on others. Without a verdict yet, the run's own list stands (`mine`: it was under For you).
-function prRow(base, x, v, mine) {
+function prRow(base, x, v, mine, me = null) {
   const what = tidy(x.ask, x.pr).split(/\s+[—–]\s+/)[0];
   const row = { ...base, key: `pr:${x.pr}`, pr: x.pr, url: x.url ?? null };
   // A waiting line becomes "Merge #N" only when what it waits on is a review GitHub would let the
   // human bypass. One held for anything else (a domain, a promotion, another PR) stays waiting:
   // the lead's hold outranks GitHub saying the merge is allowed.
-  if (v?.state === "merge" && !mine && held(x.ask)) return ["waiting", { ...row, ask: x.ask, text: `#${x.pr} ${tidy(x.ask, x.pr)}` }];
+  // Nor does someone else's PR: theirs to merge, whatever GitHub lets you do.
+  const theirs = !mine && me && v?.author && v.author.toLowerCase() !== me.toLowerCase();
+  if (v?.state === "merge" && !mine && (held(x.ask) || theirs)) return ["waiting", { ...row, ask: x.ask, text: `#${x.pr} ${tidy(x.ask, x.pr)}` }];
   if (v?.state === "merge") return ["items", { ...row, kind: "merge", text: `Merge #${x.pr} ${what}`.trim(), advice: "", why: mine ? "" : "GitHub lets you merge it" }];
   const label = `#${x.pr}${what ? ` ${what}` : ""}`;
   if (v?.state === "checks") return ["waiting", { ...row, text: `${label} — checks running` }];
@@ -104,11 +107,16 @@ function prRow(base, x, v, mine) {
 }
 
 // The line waits on something other than a review: "waits for/until/on", "after", "hold", "until".
+// A wait is for a review only when the review is what it names: "waits on the agents team's
+// review", "waiting for approval", "waits on code owners". "Waits on Madhur's audit of how useful
+// approval actions are" waits on an audit.
+const REVIEW_WAIT = /^(?:(?:a|an|the|their|its|required)\s+)?(?:[\w@./-]+(?:'s)?\s+){0,3}(?:review|reviews|reviewer|reviewers|approval|approvals|approve|stamp|code\s*owners?|owners?|team)\b/i;
 export const held = (ask = "") => {
   const s = ask.replace(/\s*\[[^\]]+\]\s*$/, "");
-  if (/\b(hold|holds|held|holding|until|after)\b/i.test(s)) return true;
-  const waits = [...s.matchAll(/\bwait(?:s|ing)?\s+(?:for|on)\s+(.+?)(?=[;,—–]|\s+(?:and|then)\s|$)/gi)].map((m) => m[1]);
-  return waits.some((w) => !/review|approv|owner|team/i.test(w));
+  if (/\b(hold|holds|held|holding|until|after|punt|punted|park|parked)\b/i.test(s)) return true;
+  if (/\b(don'?t|do not|not to|never)\s+merge\b/i.test(s)) return true;
+  const waits = [...s.matchAll(/\bwait(?:s|ing)?\s+(?:for|on)\s+(.+?)(?=[;,—–(]|\s+(?:and|then)\s|$)/gi)].map((m) => m[1].trim());
+  return waits.some((w) => !REVIEW_WAIT.test(w));
 };
 // ---------- reviews to chase ----------
 // The Waiting on others PRs blocked on someone's review, taken out of `waiting` and ranked:

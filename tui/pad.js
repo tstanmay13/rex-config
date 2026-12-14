@@ -14,7 +14,7 @@ import { forYouByRun, reviewByRun } from "./board-model.js";
 import { rexSession } from "./workstation-model.js";
 import { tables, section, decisions, reportsIn } from "./lib/state.js";
 import { loadPunted } from "./lib/punted.js";
-import { mergeVerdict, promotions, forget } from "./lib/merge.js";
+import { mergeVerdict, promotions, forget, me } from "./lib/merge.js";
 import { watch } from "node:fs";
 import { ROOTS } from "./runs.js";
 import { stateHome, exec } from "./lib/host.js";
@@ -124,7 +124,10 @@ function prRepo(run, n, candidates) {
   }
   return null;
 }
+// Your GitHub login, asked once (a failure asks again next pass).
+let myLogin = null;
 async function look() {
+  if (!myLogin) myLogin = await me().catch(() => null);
   const all = await listRuns();
   const punted = loadPunted(all);
   const now = Date.now() / 1000;
@@ -168,7 +171,7 @@ async function look() {
       if (changed) soon();
     }).catch(() => {});
   }
-  const got = collect({ runs, forYou, review, verdicts, promos: Object.values(promosByRepo).flat(), asked });
+  const got = collect({ runs, forYou, review, verdicts, promos: Object.values(promosByRepo).flat(), asked, me: myLogin });
   // Each tagged item carries its Decisions entry, so "what is 3" is answered without a trip to
   // the lead, and the report files that entry names.
   const entries = Object.fromEntries(open.map((r) => [r.run.replace(/^\d{4}-\d{2}-\d{2}-/, ""), { dir: dirname(r.path), by: decisions(r.text) }]));
