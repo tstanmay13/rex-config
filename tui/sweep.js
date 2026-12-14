@@ -9,6 +9,7 @@
 //            answered. Flagged on first sight: nobody answers it, so it never clears itself.
 //   stalled  the lead is idle, units are still open, and state.md hasn't changed in 2 hours
 //   paused   the run was punted more than a day ago: still wanted?
+//   closed   the run is closed but its Rex session is still open: `ws close <slug>` ends it
 // The last sweep's statuses live in <state>/sweep.json, to tell a long wait from a short one.
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -30,11 +31,17 @@ const memo = join(stateHome(), "sweep.json");
 const before = (() => { try { return JSON.parse(readFileSync(memo, "utf8")); } catch { return {}; } })();
 const ago = (ms) => (ms < 3600_000 ? `${Math.round(ms / 60000)}m` : `${Math.round(ms / 3600_000)}h`);
 
-const runs = (await loadRuns()).filter((r) => !r.closed);
+const HEAD = /\*\*Rex session:\*\*\s*(\S+)\s*\((session:[^)]+)\)[^\n]*?lead (block:[\w-]+)/;
+const all = await loadRuns(), runs = all.filter((r) => !r.closed);
 const agents = await listAgents();
 const now = Date.now(), seen = {}, found = [];
+const live = new Set((JSON.parse((await exec("rex", ["ls", "--json"])).stdout || "{}").sessions ?? []).map((x) => x.session_id));
+for (const r of all.filter((x) => x.closed)) {
+  const head = HEAD.exec(r.text ?? "");
+  if (head && live.has(head[2])) found.push({ run: r.name, session: head[1], kind: "closed", what: `run closed but its session is still open; \`ws close ${head[1]}\` ends it`, block: head[3] });
+}
 for (const r of runs) {
-  const head = /\*\*Rex session:\*\*\s*(\S+)\s*\((session:[^)]+)\)[^\n]*?lead (block:[\w-]+)/.exec(r.text ?? "");
+  const head = HEAD.exec(r.text ?? "");
   if (!head) continue;
   const [, label, session, lead] = head;
   const mine = agents.filter((a) => a.space === session);

@@ -6,11 +6,10 @@
 
 import { readdir, stat, readFile } from "node:fs/promises";
 import { watch } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { execFile } from "node:child_process";
 import { buildRunView, forYouByRun, computeFlags, unitLabel, ago, short } from "./board-model.js";
-import { shared, setShared } from "./lib/host.js";
+import { shared, setShared, runRoots } from "./lib/host.js";
 import { newItems, notice } from "./lib/forYou.js";
 
 // ---------- Catppuccin Mocha-ish palette ----------
@@ -36,13 +35,7 @@ const WORD_COLOR = {
 };
 
 // ---------- runs root dirs ----------
-const ROOTS = () => {
-  if (process.env.REX_CONFIG_RUNS) return process.env.REX_CONFIG_RUNS.split(":");
-  return [
-    join(homedir(), ".config/agent-orchestrate/runs"),
-    join(homedir(), ".claude/orchestrate/runs"),
-  ];
-};
+const ROOTS = runRoots;
 
 // ---------- list runs ----------
 async function listRuns() {

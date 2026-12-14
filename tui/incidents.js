@@ -6,7 +6,7 @@
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
-import { exec } from "./lib/host.js";
+import { exec, runRoots } from "./lib/host.js";
 import { paneRunsScript, nodeBin, paneProcess, isClaude } from "./lib/panes.js";
 
 const LABEL = process.env.REX_INCIDENTS_SESSION || "incidents";
@@ -51,7 +51,7 @@ if (!watch && monitor) {
   await rex("split", "-s", S, "-b", monitor, "--split", "right", "--ratio", "30", "--label", "watch", "--focus=false", "--shell=none", "--cwd", REPO, "--", ...watchCmd);
 }
 // The run folder the pad reads: create it once, and keep its Rex session line pointing here.
-const runDir = join(homedir(), ".config", "agent-orchestrate", "runs", "incident-monitor");
+const runDir = join(runRoots()[0], "incident-monitor");
 const statePath = join(runDir, "state.md");
 const rexLine = `**Rex session:** ${LABEL} (${S}) · lead ${monitor}`;
 mkdirSync(runDir, { recursive: true });

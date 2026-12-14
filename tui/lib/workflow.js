@@ -8,9 +8,9 @@
 //   lead      the orchestrator: the first agent tab of a space whose other agents are the run's
 // Fallback for agents with other titles: their worktree is a unit's or a worker's.
 // Mods cannot import across folders, so the table parsing is a trimmed copy of job-panel's.
-import { exec, home, readTextFile } from "./host.js";
+import { exec, readTextFile, runRoots } from "./host.js";
 
-const ROOTS = () => [`${home()}/.config/agent-orchestrate/runs`, `${home()}/.claude/orchestrate/runs`];
+const ROOTS = runRoots;
 
 async function sh(script, arg) {
   try {

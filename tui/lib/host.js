@@ -8,6 +8,12 @@ import { readFileSync, writeFileSync, mkdirSync, renameSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 
 export const home = () => homedir();
+// orchestrate's run folders: REX_CONFIG_RUNS (colon-separated, for tests) when set, else
+// <ORCHESTRATE_HOME or ~/.config/agent-orchestrate>/runs, then the legacy ~/.claude/orchestrate/runs.
+export const runRoots = () => {
+  if (process.env.REX_CONFIG_RUNS) return process.env.REX_CONFIG_RUNS.split(":");
+  return [join(process.env.ORCHESTRATE_HOME || join(homedir(), ".config/agent-orchestrate"), "runs"), join(homedir(), ".claude/orchestrate/runs")];
+};
 
 // Scripts started by the Rex server (its actions) inherit launchd's short PATH, without Homebrew
 // or ~/.local/bin, so "rex", "gh" and "claude" weren't found there. Add those folders once.

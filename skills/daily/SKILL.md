@@ -86,6 +86,7 @@ On start, check `CronList`. If no hourly sweep job exists in this session, creat
 - **stalled**: the lead is idle with units open, and its state.md hasn't changed in 2 hours. Nudge the lead once: `rex send -s <session> -b <block> "Hourly sweep: you look stalled (<the line>). Carry on, or record what blocks you under ## For you or ## Waiting on others."`, then `rex send-key -s <session> -b <block> enter`. Tell the human only if the next sweep still shows it.
 - **lost**: the lead's pane is gone. Tell the human, and offer to reopen it with `claude --resume` in that run's session.
 - **paused**: the run was punted over a day ago. Ask once a day whether it is still wanted.
+- **closed**: the run is closed but its Rex session is still open. Tell the human once, with the command (`ws close <slug>`); run it only when they say so.
 
 When `sweep` prints nothing, say nothing. When it finds something, send one short message listing everything it found. Never `rex send` into your own pane.
 

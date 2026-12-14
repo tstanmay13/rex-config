@@ -1,17 +1,11 @@
 // runs.js: the orchestrate run folders and their state.md, newest first. Shared by the
 // pad and the board.
 import { readdir, stat, readFile } from "node:fs/promises";
-import { homedir } from "node:os";
 import { join } from "node:path";
 
 // ---------- runs root dirs ----------
-export const ROOTS = () => {
-  if (process.env.REX_CONFIG_RUNS) return process.env.REX_CONFIG_RUNS.split(":");
-  return [
-    join(homedir(), ".config/agent-orchestrate/runs"),
-    join(homedir(), ".claude/orchestrate/runs"),
-  ];
-};
+export { runRoots as ROOTS } from "./lib/host.js";
+import { runRoots as ROOTS } from "./lib/host.js";
 
 // ---------- list runs ----------
 export async function listRuns() {

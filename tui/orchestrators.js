@@ -119,9 +119,8 @@ export async function publish(flags) {
 if (process.argv[1]?.endsWith("orchestrators.js") && process.argv.includes("--json")) {
   const { readdir, readFile, stat } = await import("node:fs/promises");
   const { join } = await import("node:path");
-  const { homedir } = await import("node:os");
   const { forYouByRun } = await import("./board-model.js");
-  const roots = process.env.REX_CONFIG_RUNS?.split(":") ?? [join(homedir(), ".config/agent-orchestrate/runs"), join(homedir(), ".claude/orchestrate/runs")];
+  const roots = (await import("./lib/host.js")).runRoots();
   const runs = [];
   for (const root of roots) {
     for (const e of await readdir(root, { withFileTypes: true }).catch(() => [])) {
