@@ -46,13 +46,12 @@ Write each draft as a `>` quote block, with its links as markdown links inside i
 
 When the human answers like `2 yes`, `1 hold until Thursday`, `3 merge`, `4 done`, or `2 and 5 yes`, read `pad.json` again first (it may have changed) and find each item by `n`. If the number isn't there, or the text doesn't match what they seem to mean, ask.
 
-- **decide / do, with a lead**: send the answer to that lead:
-  `rex send -b <lead> "From <the human> via daily, on your For you item \"<text>\": <answer>"`, then `rex send-key -b <lead> enter`. The lead updates its state.md and the item leaves the pad by itself. Don't edit the run's state.md for it.
+- **decide / do, with a lead**: `pad --answer <n> "<their answer, in their words>"`. It saves the answer to the run's `inbox.md` (so a lead that is compacting or dead still gets it when it resumes), types it to the lead when the lead's pane is running Claude Code, and marks the item answered. Pass on what it prints if the answer was only saved. The lead updates its state.md and the item leaves the pad by itself. Don't edit the run's state.md for it, and don't `rex send` the answer yourself.
 - **merge / promo**: `open <url>` when they want to look. Merge only when told `N merge`, and only if the item is still on the pad (GitHub still says it can be merged): `gh pr merge <url> --match-head-commit <head>` with the method the repo allows (`gh repo view <owner/name> --json squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed`). `<head>` is the item's `head` in `pad.json`, the PR's full head commit, which the pad listed as mergeable only because it matches `sha`, the commit the run's verifier checked. GitHub then refuses the merge if the PR changed since; if it does, tell the human in one line and leave it to the lead. An item with no `sha` comes from a lead on an older orchestrate: merge it with `--match-head-commit <head>` all the same, and say it wasn't pinned to a checked commit.
 - **A request for work** ("run a dependency check on #N", "test it on dev"): send it to the run's lead and end the message with "Track this under ## Asked by you until the result is under For you." It then shows on the pad under "Working on what you asked", so the human can see it is happening.
-- **hold / snooze**: send the lead "hold until <when>"; it moves the item out of For you itself.
+- **hold / snooze**: `pad --answer <n> "hold until <when>"`; the lead moves the item out of For you itself.
 
-Right after acting on an item, mark it answered: `pad --answered <n> "<their answer, a few words>"` (once per item). The pad moves it to "Answered, waiting on the lead" at once; it leaves for good when the lead updates its For you. Never tell the human an item is handled while it still shows as open on the pad.
+`pad --answer` marks the item answered. For a merge, promotion or anything else you acted on yourself, mark it with `pad --answered <n> "<their answer, a few words>"` (once per item). The pad moves it to "Answered, waiting on the lead" at once; it leaves for good when the lead updates its For you. Never tell the human an item is handled while it still shows as open on the pad.
 
 After anything that changes GitHub (a merge, a review request), run `touch ~/.local/state/rex-config/pad-refresh` so the pad asks GitHub again now.
 

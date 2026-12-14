@@ -12,6 +12,7 @@ import { join, basename, dirname } from "node:path";
 import { listRuns } from "./runs.js";
 import { forYouByRun, reviewByRun } from "./board-model.js";
 import { rexSession } from "./lib/leads.js";
+import { paneProcess, isClaude } from "./lib/panes.js";
 import { tables, section, decisions, reportsIn } from "./lib/state.js";
 import { loadPunted } from "./lib/punted.js";
 import { mergeVerdict, promotions, forget, me, reportErrors } from "./lib/merge.js";
@@ -35,15 +36,47 @@ const writeAtomic = (f, s) => { const tmp = P(`${f}.tmp`); writeFileSync(tmp, s)
 
 // `pad.js --answered N "<answer>"` (daily runs it after acting on item N): the item moves to
 // "Answered, waiting on the lead" at once, instead of waiting for the lead to edit its state.md.
-if (process.argv[2] === "--answered") {
-  const pad = readJson("pad.json", { items: [] });
-  const it = pad.items.find((x) => String(x.n) === String(process.argv[3]));
-  if (!it) { console.error(`no item ${process.argv[3]} on the pad`); process.exit(1); }
+function markAnswered(it, answer) {
   const marks = readJson("pad-answered.json", {});
-  marks[it.key] = { answer: process.argv.slice(4).join(" ") || "answered", at: new Date().toISOString() };
+  marks[it.key] = { answer: answer || "answered", at: new Date().toISOString() };
   writeAtomic("pad-answered.json", JSON.stringify(marks, null, 2));
   writeFileSync(P("pad-refresh"), new Date().toISOString());
+}
+const padItem = (n) => {
+  const it = readJson("pad.json", { items: [] }).items.find((x) => String(x.n) === String(n));
+  if (!it) { console.error(`no item ${n} on the pad`); process.exit(1); }
+  return it;
+};
+if (process.argv[2] === "--answered") {
+  const it = padItem(process.argv[3]);
+  markAnswered(it, process.argv.slice(4).join(" "));
   console.log(`${it.n}. ${it.text} → answered`);
+  process.exit(0);
+}
+
+// `pad.js --answer N "<answer>"`: hand the human's answer on item N to its run's lead. It is
+// appended to the run's inbox.md first, so it survives a lead that is dead or compacting (the
+// lead reads inbox.md when it resumes), then typed to the lead if its pane runs Claude Code, and
+// the item is marked answered. Exits 1 only when the answer couldn't be saved.
+if (process.argv[2] === "--answer") {
+  const it = padItem(process.argv[3]);
+  const answer = process.argv.slice(4).join(" ").trim();
+  if (!answer) { console.error("usage: pad --answer N \"<answer>\""); process.exit(1); }
+  if (!it.state) { console.error(`item ${it.n} has no run to answer (${it.kind})`); process.exit(1); }
+  const what = it.text.replace(/\s*\[[^\]]+\]\s*$/, "");
+  const tag = it.tag ? `[${it.tag}] ` : "";
+  appendFileSync(join(dirname(it.state), "inbox.md"), `- ${new Date().toISOString().slice(0, 16)}Z ${tag}"${what}": ${answer}\n`);
+  let told = "saved to inbox.md only: ";
+  if (!it.session_id || !it.lead) told += "the run names no lead pane";
+  else if (!isClaude(await paneProcess(it.session_id, it.lead))) told += "the lead's pane isn't running Claude Code; it reads inbox.md when it resumes";
+  else {
+    const msg = `From the human via daily, on your For you item ${tag}"${what}": ${answer}. It is in inbox.md too; record it in state.md and clear that inbox line.`;
+    const sent = await exec("rex", ["send", "-s", it.session_id, "-b", it.lead, msg]);
+    const enter = sent.code === 0 ? await exec("rex", ["send-key", "-s", it.session_id, "-b", it.lead, "enter"]) : sent;
+    told = enter.code === 0 ? "sent to the lead and saved to inbox.md" : `saved to inbox.md only: typing to the lead failed (${(enter.stderr || "").trim().slice(0, 100)})`;
+  }
+  markAnswered(it, answer);
+  console.log(`${it.n}. ${what} → ${told}`);
   process.exit(0);
 }
 
