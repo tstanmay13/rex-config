@@ -9,10 +9,11 @@ import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { exec, stateHome } from "./lib/host.js";
 import { api } from "./rex-moves.js";
+import { paneRunsScript, nodeBin } from "./lib/panes.js";
 
 const HOME_LABEL = process.env.REX_HOME_SESSION || "home";
 const REPO = new URL("..", import.meta.url).pathname.replace(/\/$/, "");
-const NODE = process.execPath;
+const NODE = nodeBin();
 const at = process.argv.indexOf("--cwd");
 // Where daily and scratch start: --cwd once, remembered after.
 const saved = (() => { try { return JSON.parse(readFileSync(join(stateHome(), "home.json"), "utf8")).cwd; } catch { return null; } })();
@@ -31,13 +32,6 @@ const pane = (S, anchor, split, ratio, label, script) =>
   rex("split", "-s", S, "-b", anchor, "--split", split, "--ratio", String(ratio), "--label", label, "--focus=false", "--shell=none", "--cwd", REPO, "--json", "--", ...looped(script))
     .then((r) => r.block_id ?? r.block_ids?.[0]);
 
-// Whether a looped script's node process is running. After a reboot Rex restores the panes but
-// not the programs in them: the pad's pane comes back as a plain shell.
-async function running(script) {
-  const r = await exec("pgrep", ["-f", `${REPO}/tui/${script}$`]);
-  return r.code === 0 && r.stdout.trim() !== "";
-}
-
 // Put back whatever is missing or dead: the pad right of daily, scratch under the pad. Also repairs
 // the incidents session (tui/incidents.js), so one Cmd-Shift-H after a reboot restarts everything. The board and pulse
 // (an older home) close: the pad covers them.
@@ -48,7 +42,8 @@ async function repair(S) {
   const daily = find("daily");
   if (!daily) return;
   let pad = find("pad");
-  if (pad && !(await running("pad.js"))) { await rex("block", "close", "-s", S, pad).catch(() => {}); pad = null; }
+  // After a reboot Rex restores the pane but not the program in it: it comes back as a plain shell.
+  if (pad && !(await paneRunsScript(S, pad, `${REPO}/tui/pad.js`))) { await rex("block", "close", "-s", S, pad).catch(() => {}); pad = null; }
   if (!pad) pad = find("scratch") ? await pane(S, find("scratch"), "above", 50, "pad", "pad.js") : await pane(S, daily, "right", 50, "pad", "pad.js");
   if (!find("scratch")) await rex("split", "-s", S, "-b", pad, "--split", "below", "--ratio", "50", "--label", "scratch", "--focus=false", "--cwd", CWD, "--", "claude");
   await api("session.resize_pane", { before_block_id: daily, after_block_id: pad, direction: "horizontal", ratio: 0.5 }, S).catch(() => {});

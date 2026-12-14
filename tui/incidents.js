@@ -7,6 +7,7 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { exec } from "./lib/host.js";
+import { paneRunsScript, nodeBin } from "./lib/panes.js";
 
 const LABEL = process.env.REX_INCIDENTS_SESSION || "incidents";
 const REPO = new URL("..", import.meta.url).pathname.replace(/\/$/, "");
@@ -21,7 +22,7 @@ async function rex(...args) {
   if (r.code !== 0) throw new Error(`rex ${args.slice(0, 3).join(" ")}: ${r.stderr.trim()}`);
   return r.stdout.trim().startsWith("{") ? JSON.parse(r.stdout) : r.stdout;
 }
-const watchCmd = ["/bin/sh", "-c", 'while :; do "$0" "$1"; sleep 5; done', process.execPath, `${REPO}/tui/alert-watch.js`];
+const watchCmd = ["/bin/sh", "-c", 'while :; do "$0" "$1"; sleep 5; done', nodeBin(), `${REPO}/tui/alert-watch.js`];
 
 let S = (await rex("ls", "--json")).sessions?.find((s) => s.label === LABEL)?.session_id;
 if (!S) {
@@ -33,7 +34,7 @@ const blocks = (await rex("block", "ls", "-s", S, "--json")).blocks ?? [];
 let monitor = blocks.find((b) => b.label === "monitor")?.block_id;
 let watch = blocks.find((b) => b.label === "watch")?.block_id;
 // After a reboot Rex restores the pane but not the program in it.
-if (watch && (await exec("pgrep", ["-f", `${REPO}/tui/alert-watch.js$`])).code !== 0) {
+if (watch && !(await paneRunsScript(S, watch, `${REPO}/tui/alert-watch.js`))) {
   await rex("block", "close", "-s", S, watch).catch(() => {});
   watch = null;
 }
