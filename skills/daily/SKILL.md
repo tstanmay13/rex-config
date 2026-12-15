@@ -34,6 +34,12 @@ A pad line is a reminder, not enough to decide on. When you bring up a `decide` 
 
 If there's no write-up, build the same five parts from the item's `state` file (its For you line, the unit's row and the report it points to), and ask the lead to add one: `rex send -b <lead> "Add a ## Decisions write-up for \"<item>\" (question, background, options, recommendation, links)."` then `send-key enter`. Never answer the human with only the pad line repeated.
 
+### Planning questions
+
+An item tagged `[G1]`, `[G2]`… is a lead's whole list of planning questions, answered in one go. Its `detailRefs` in `pad.json` names the file with the full list (`reports/questions-<n>.md` in the run's folder). When you bring it up, print every question from that file, follow-ups and recommendations included, in place of the five parts above. Don't shorten it, split it over replies or ask the questions one by one. End the list with how to answer: "`<n> yes to all`, or `<n> yes to all, except Q3: …`".
+
+Send the reply in one `pad --answer <n> "…"`, on one line, in the human's words and with every question number they gave. If they answered only some questions and didn't say "yes to all", send it as it is and tell them which ones stay open. Never fill in a recommendation for them.
+
 ## Link everything
 
 Every PR, ticket, run page or other URL you mention is a markdown link, so the human can click it: `[#123](https://github.com/owner/repo/pull/123)`, `[ABC-12](https://tracker/issue/ABC-12)`. Take the URL from the item's `links` or `url` in `pad.json`. For one that isn't there, get it with `gh pr view <n> --json url` (in the run's repo), or from `~/.config/rex-config/links.json` (`tickets.url` with `{id}`). Never write a bare `#123` or ticket id.
