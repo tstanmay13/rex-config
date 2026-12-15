@@ -46,6 +46,12 @@ On a later wake-up, write out only the lines marked (new).
 
 Send the reply with one `pad --answer`: `pad --answer 2 "yes to all, except b: keep it open"` covers every line and clears the answers they have read. If they answered only some lines, name just those: `pad --answer 2ac "yes"`; the rest stay on the pad. Different answers to different lines are separate calls (`2a "yes"`, `2c "no"`).
 
+### A PR review
+
+An item that starts "Review #N" and is tagged `[RN]` comes from the reviews session. Don't use the five parts. Give its `detail` in this order: what the PR does, the recommendation and why, every numbered comment word for word as a `>` quote with its file and line, then what wasn't checked. End with how to answer: "`4 yes` does what it recommends, or `4 approve`, `4 post 1 and 3, approve`, `4 skip`."
+
+Send the reply with `pad --answer <n>` in the human's words. It is the go-ahead to post under their name, so never add to it or guess: if it isn't clear which comments they want posted or whether they approve, ask.
+
 ### Planning questions
 
 An item tagged `[G1]`, `[G2]`… is a lead's whole list of planning questions, answered in one go. Its `detailRefs` in `pad.json` names the file with the full list (`reports/questions-<n>.md` in the run's folder). When you bring it up, print every question from that file, follow-ups and recommendations included, in place of the five parts above. Don't shorten it, split it over replies or ask the questions one by one. End the list with how to answer: "`<n> yes to all`, or `<n> yes to all, except Q3: …`".
@@ -77,22 +83,25 @@ Then reply in one or two lines: what you sent where. Nothing else.
 
 ## Start work
 
-Every request for work goes to one of five places. Decide by the outcome the human wants, not by which run's topic sounds closest.
+Every request for work goes to one of six places. Decide by the outcome the human wants, not by which run's topic sounds closest.
 
 | The request | Goes to |
 |---|---|
 | A fix or follow-up to a PR an open run made, or something that run's current goal can't be met without | That run's lead |
 | A different outcome, even in the same area or the same code | A new run |
 | One small PR with nothing left to decide | A new mini run |
-| A question, a look into something, a review of a PR | The scratch pane |
+| A question, a look into something | The scratch pane |
+| Reviewing someone else's PR | The reviews session |
 | Moving something to prod | The promote session |
 
 Before sending anything to an open run, read the goal at the top of its `plan.md` and name to yourself what the request does for it. If you can't, it isn't that run's. "It's about the same screen" or "that lead knows this code" isn't a reason; the kickoff file can carry what that lead knows. When it's a close call between an open run and a new one, start the new one.
 
-Start new runs and the promote session yourself, without asking first. Say it in one line so the human can redirect you: "Starting a new run for the export button (mini)." Ask only when you can't tell what outcome they want.
+Start new runs, the promote session and the reviews session yourself, without asking first. Say it in one line so the human can redirect you: "Starting a new run for the export button (mini)." Ask only when you can't tell what outcome they want.
 
 - **A run**: write the kickoff file under `~/.config/agent-orchestrate/kickoff/<date>-<slug>.md`: the outcome in the human's words, links, what they already decided, and pointers to what another run learned (file paths, not a retelling). Start it with `ws new <slug> --kickoff <file> --repo <dir>`, plus `--mini` for a mini run, which gets its own worktree. In the kickoff, never ask the lead to report to daily: anything for the human goes in its `## For you`.
 - **A promotion**: `ws promote "<what, and why, in their words>"`. It opens the promote session, or passes the request to the one already open. Never start a promotion, work out its order or check it yourself, and never send one to a run's lead. A run already handling a promotion keeps it: send follow-ups on that one to its lead.
+- **A review** ("review 123", several links, "look at kim's PR before I approve"): `ws review "<the PRs as links, and anything they said about them, in their words>"`. It opens the reviews session, or passes the request to the one already open. Pass several PRs in one call. Never review a PR yourself, and never approve or comment on one: the reviews session posts what the human answers, through `pad --answer`. The human's own PR goes to the run that made it, and a promotion PR to the promote session.
+- **"What should I review?"**: run `review-queue` (from the human's own reviews skill, if they have it) and paste its list, then ask which ones to send. If they pick some, that's a review request, as above.
 - **A question to look into** ("look at this incident", "what's happening on this comment"): tell them to ask it in the scratch pane under the pad, so it stays out of this context.
 - **A lead says the work isn't its run's**: start the new run from what it wrote, and tell the human in one line.
 - **Punt a run**: add `**Punted:** <why; when to unpunt>` under the run's `**Rex session:**` line in its state.md. Unpunt by removing that line. It hides the whole run from the pad, so when the human punts one item ("3 punt until after the release"), answer that item instead and never add this line. If the pad says "Hidden, run punted" for a run the human is still working on, read the line in its state.md and tell them.
@@ -120,7 +129,7 @@ On start, check `CronList`. If no hourly sweep job exists in this session, creat
 - **stalled**: the lead is idle with units open, and its state.md hasn't changed in 2 hours. Nudge the lead once: `rex send -s <session> -b <block> "Hourly sweep: you look stalled (<the line>). Carry on, or record what blocks you under ## For you or ## Waiting on others."`, then `rex send-key -s <session> -b <block> enter`. Tell the human only if the next sweep still shows it.
 - **lost**: the lead's pane is gone. Tell the human, and offer to reopen it with `claude --resume` in that run's session.
 - **paused**: the run was punted over a day ago. Ask once a day whether it is still wanted.
-- **closed**: the run is closed but its Rex session is still open. Tell the human once, with the command (`ws close <slug>`); run it only when they say so. The promote session is the exception: close it yourself (`ws close promote`) and don't mention it.
+- **closed**: the run is closed but its Rex session is still open. Tell the human once, with the command (`ws close <slug>`); run it only when they say so. The promote and reviews sessions are the exception: close them yourself (`ws close promote`, `ws close reviews`) and don't mention it.
 
 When `sweep` prints nothing, say nothing. When it finds something, send one short message listing everything it found. Never `rex send` into your own pane.
 

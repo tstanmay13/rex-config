@@ -7,6 +7,7 @@
 //   ws new <slug> --kickoff FILE [--repo DIR]  the same, with a longer brief from FILE
 //   ws new <slug> … --mini                the same as a mini run: one session, in a worktree of its own
 //   ws promote "<ask>" [--repo DIR]       hand a promotion to the promote session, opening it if needed
+//   ws review "<PRs>" [--repo DIR]        hand PR reviews to the reviews session, the same way
 //   ws close <slug> [--force]             end a closed run: kill its session
 //   ws ls                                 list workstreams and what each is doing
 
@@ -16,7 +17,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { exec, runRoots } from "./lib/host.js";
 import { paneProcess, isClaude } from "./lib/panes.js";
-import { readArgs, orchestratePrompt, promoteStep } from "./lib/workstreams.js";
+import { readArgs, orchestratePrompt, standingStep, STANDING } from "./lib/workstreams.js";
 import { listAgents } from "./agents.js";
 import { listRuns } from "./runs.js";
 import { forYouByRun, reviewByRun } from "./board-model.js";
@@ -62,16 +63,17 @@ if (cmd === "new") {
   const repo = opts.repo || REPO;
   await open(slug, opts.mini ? await ownWorktree(repo, slug) : repo, orchestratePrompt(task, opts.mini));
   console.log(`started ${slug}: its lead shows on the pad once it records its session.`);
-} else if (cmd === "promote") {
+} else if (Object.hasOwn(STANDING, cmd ?? "")) {
+  const { name, skill, ask: usage } = STANDING[cmd];
   const { words: ask, opts } = readArgs(process.argv.slice(3), { values: ["--repo"] });
-  if (!ask) die('say what to promote and why: ws promote "<ask>"');
-  const dir = join(runRoots()[0], "promote"), state = join(dir, "state.md");
+  if (!ask) die(usage);
+  const dir = join(runRoots()[0], name), state = join(dir, "state.md");
   const text = existsSync(state) ? readFileSync(state, "utf8") : "";
-  const sess = (await R.sessions()).find((s) => s.label === "promote") ?? null;
+  const sess = (await R.sessions()).find((s) => s.label === name) ?? null;
   const at = rexSession(text);
   const lead = sess && at?.session_id === sess.session_id ? at.lead : null;
-  const step = promoteStep({ session: sess, text, claude: lead ? isClaude(await paneProcess(sess.session_id, lead)) : false });
-  if (step === "stuck") die("the promote session is open, but Claude isn't running in the pane its state.md names. If it only just started, wait a minute and try again. Otherwise look at it; `ws close promote --force` ends it, then run this again.");
+  const step = standingStep({ session: sess, text, claude: lead ? isClaude(await paneProcess(sess.session_id, lead)) : false });
+  if (step === "stuck") die(`the ${name} session is open, but Claude isn't running in the pane its state.md names. If it only just started, wait a minute and try again. Otherwise look at it; \`ws close ${name} --force\` ends it, then run this again.`);
   if (step === "send") {
     // Saved first, so a session that is compacting still gets it.
     const line = ask.replace(/\s+/g, " ");
@@ -79,11 +81,11 @@ if (cmd === "new") {
     appendFileSync(join(dir, "inbox.md"), `- ${new Date().toISOString().slice(0, 16)}Z · new request: ${line}\n`);
     await rex("send", "-s", sess.session_id, "-b", lead, `New request (also in inbox.md): ${line}`);
     await rex("send-key", "-s", sess.session_id, "-b", lead, "enter");
-    console.log("sent to the open promote session.");
+    console.log(`sent to the open ${name} session.`);
   } else {
     if (step === "restart") await rex("session", "kill", sess.session_id);
-    await open("promote", opts.repo || REPO, `/promote ${ask}`);
-    console.log("started promote: it shows on the pad once it records its session.");
+    await open(name, opts.repo || REPO, `${skill} ${ask}`);
+    console.log(`started ${name}: it shows on the pad once it records its session.`);
   }
 } else if (cmd === "close") {
   if (!slug) die("ws close <slug>");
@@ -110,6 +112,7 @@ if (cmd === "new") {
   ws new <slug> --kickoff FILE          the same, with the brief read from FILE
   ws new <slug> … --mini                a mini run: one session, in a worktree of its own
   ws promote "<ask>" [--repo DIR]       hand a promotion to the promote session, opening it if needed
+  ws review "<PRs>" [--repo DIR]        hand PR reviews to the reviews session, the same way
   ws close <slug> [--force]             end it once its run is closed
   ws ls                                 list workstreams`);
 }

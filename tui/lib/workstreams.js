@@ -17,13 +17,20 @@ export function orchestratePrompt(task, mini = false) {
   return `/orchestrate ${mini && !/^mini\b/i.test(task) ? "mini " : ""}${task}`;
 }
 
-// What to do with a promotion request. There is one promote session at a time, so the order and
-// the holds live in one place.
+// The jobs that have one session for all their requests: promotions, so the order and the holds
+// live in one place, and reviews, so each one is followed until it merges. `skill` is what the
+// session is started with; `name` is the session's label and its folder under runs/.
+export const STANDING = {
+  promote: { name: "promote", skill: "/promote", ask: 'say what to promote and why: ws promote "<ask>"' },
+  review: { name: "reviews", skill: "/pr-reviews", ask: 'say which PRs to review: ws review "<PRs>"' },
+};
+
+// What to do with a request for one of them.
 //   start    no session: open one
-//   restart  its last promotions are done (its state.md is closed): end that session, open a fresh one
+//   restart  its last work is done (its state.md is closed): end that session, open a fresh one
 //   send     it is working or holding something: the request goes to it
 //   stuck    the session is open but Claude isn't running in it
-export function promoteStep({ session = null, text = "", claude = false }) {
+export function standingStep({ session = null, text = "", claude = false }) {
   if (!session) return "start";
   if (/^\*\*Closed:\*\*/m.test(text)) return "restart";
   return claude ? "send" : "stuck";

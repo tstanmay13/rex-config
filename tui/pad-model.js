@@ -105,6 +105,9 @@ function prRow(base, x, v, mine, me = null) {
   // the lead's hold outranks GitHub saying the merge is allowed.
   // Nor does someone else's PR: theirs to merge, whatever GitHub lets you do.
   const theirs = !mine && me && v?.author && v.author.toLowerCase() !== me.toLowerCase();
+  // And when it waits on its author ("waits on kim's changes", the reviews session's line), that is
+  // what there is to say, not the approval GitHub still wants.
+  if (theirs && /\bwaits? on .+?'s (?:changes|reply)\b/i.test(x.ask)) return ["waiting", { ...row, ask: x.ask, text: `#${x.pr} ${tidy(x.ask, x.pr)}` }];
   if (v?.state === "merge" && !mine && (held(x.ask) || theirs)) return ["waiting", { ...row, ask: x.ask, text: `#${x.pr} ${tidy(x.ask, x.pr)}` }];
   if (v?.state === "merge") return ["items", { ...row, kind: "merge", text: `Merge #${x.pr} ${what}`.trim(), advice: "", why: mine ? "" : "GitHub lets you merge it" }];
   const label = `#${x.pr}${what ? ` ${what}` : ""}`;
@@ -223,15 +226,17 @@ export const seenKeys = (items) => items.flatMap((x) => (x.parts ?? [x]).map(see
 // A run that lists two or more decisions, to-dos or "Answer: …" lines gets one item whose `parts`
 // are those lines: the ones needing a reply carry a letter that stays theirs while they are listed;
 // answers to what the human asked (`reply`) need none. Merges, promotions, incidents and a whole
-// planning list ([G1]) keep their own number. `numbers` are the pad's saved numbers: a run that has
+// planning list ([G1]) keep their own number, and so does a PR review ([R12] on #12), answered one
+// PR at a time. `numbers` are the pad's saved numbers: a run that has
 // a group keeps it down to its last line, so its number holds. `letters` is the last pass's.
 // Returns { items, letters }.
+const isReview = (x) => !!x.pr && x.tag === `R${x.pr}`;
 const isReply = (x) => /^answer:/i.test(x.text);
 const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 const bare = (t) => t.replace(/\s*\[[^\]]+\]\s*$/, ""); // the [tag] is for agents
 export function group(items, numbers = {}, letters = {}) {
   const by = {}, out = [], kept = {};
-  const keyOf = (x) => (["decide", "do"].includes(x.kind) && x.state && !/^G\d+$/.test(x.tag ?? "") ? `g:${x.state}` : null);
+  const keyOf = (x) => (["decide", "do"].includes(x.kind) && x.state && !/^G\d+$/.test(x.tag ?? "") && !isReview(x) ? `g:${x.state}` : null);
   for (const x of items) { const k = keyOf(x); if (k) (by[k] ??= []).push(x); }
   for (const x of items) {
     const k = keyOf(x), all = k && by[k];
