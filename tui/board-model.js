@@ -102,6 +102,13 @@ export function forYouByRun(runs) {
   return byRun;
 }
 
+// The PR a waiting line is about, or null. In "worker — hold until web with #12 is live" #12 is
+// what the hold waits for, not its subject: tied to #12, the hold would go when #12 merges.
+function subjectPr(text) {
+  const m = /(?<![\w\/])#(\d{3,})\b/.exec(text);
+  return m && !/\b(hold|holds|held|until|after)\b/i.test(text.slice(0, m.index)) ? m[1] : null;
+}
+
 // PRs waiting on someone else's required review, per run: { unit, ask, pr, url }. Not the
 // human's to-do, so they never count as "for you" and never alert.
 export function reviewByRun(runs) {
@@ -115,7 +122,7 @@ export function reviewByRun(runs) {
       return {
         unit: (/\[([^\]]+)\]\s*$/.exec(text) ?? [])[1] ?? "",
         ask: text.replace(/\s*\[[^\]]+\]\s*$/, ""),
-        pr: (/(?<![\w\/])#(\d{3,})\b/.exec(text) ?? [])[1] ?? null,
+        pr: subjectPr(text),
         url,
       };
     });

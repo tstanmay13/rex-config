@@ -21,3 +21,6 @@
 - Rule: when an interruption pauses approved work, say in the report that it's paused and resume it right after, unless told otherwise.
 
 - 2026-12-10: committed a real PR number to the public repo after the staged-diff grep printed it. Rule: the grep's result decides the commit. Any added line that matches stops the commit until it's replaced with made-up values, and test fixtures always use made-up numbers (e.g. 9407), never ones copied from a live pad.
+
+- 2026-12-15: a test meant to use a stand-in `rex` opened a real session, because `ls` is aliased to print colour codes and the path built from it was wrong, so PATH fell through to the real program. Rule: a test with stand-in programs checks `command -v` points at the stand-in and stops if not, and scripts never build paths from `ls`.
+- 2026-12-15: many single lines from one run on the pad read as a spree of questions. Rule: a run's questions are one item, answered in one go.

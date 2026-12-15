@@ -66,7 +66,7 @@ When the human answers like `2 yes`, `1 hold until Thursday`, `3 merge`, `4 done
 
 - **decide / do, with a lead**: `pad --answer <n> "<their answer, in their words>"`. It saves the answer to the run's `inbox.md` (so a lead that is compacting or dead still gets it when it resumes), types it to the lead when the lead's pane is running Claude Code, and marks the item answered. Pass on what it prints if the answer was only saved. The lead updates its state.md and the item leaves the pad by itself. Don't edit the run's state.md for it, and don't `rex send` the answer yourself.
 - **merge / promo**: `open <url>` when they want to look. Merge only when told `N merge`, and only if the item is still on the pad (GitHub still says it can be merged): `gh pr merge <url> --match-head-commit <head>` with the method the repo allows (`gh repo view <owner/name> --json squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed`). `<head>` is the item's `head` in `pad.json`, the PR's full head commit, which the pad listed as mergeable only because it matches `sha`, the commit the run's verifier checked. GitHub then refuses the merge if the PR changed since; if it does, tell the human in one line and leave it to the lead. An item with no `sha` comes from a lead on an older orchestrate: merge it with `--match-head-commit <head>` all the same, and say it wasn't pinned to a checked commit.
-- **A request for work** ("run a dependency check on #N", "test it on dev"): send it to the run's lead and end the message with "Track this under ## Asked by you until the result is under For you." It then shows on the pad under "Working on what you asked", so the human can see it is happening.
+- **A request for work** ("run a dependency check on #N", "test it on dev"): decide where it belongs first ("Start work", below). When that is an open run, send it to the run's lead and end the message with "Track this under ## Asked by you until the result is under For you." It then shows on the pad under "Working on what you asked", so the human can see it is happening.
 - **hold / snooze**: `pad --answer <n> "hold until <when>"`; the lead moves the item out of For you itself.
 
 `pad --answer` marks the item answered. For a merge, promotion or anything else you acted on yourself, mark it with `pad --answered <n> "<their answer, a few words>"` (once per item). The pad moves it to "Answered, waiting on the lead" at once; it leaves for good when the lead updates its For you. Never tell the human an item is handled while it still shows as open on the pad. An item marked "asked again; you said: …" has a new question under its old tag: the earlier answer doesn't cover it, so explain what changed and ask.
@@ -77,8 +77,24 @@ Then reply in one or two lines: what you sent where. Nothing else.
 
 ## Start work
 
+Every request for work goes to one of five places. Decide by the outcome the human wants, not by which run's topic sounds closest.
+
+| The request | Goes to |
+|---|---|
+| A fix or follow-up to a PR an open run made, or something that run's current goal can't be met without | That run's lead |
+| A different outcome, even in the same area or the same code | A new run |
+| One small PR with nothing left to decide | A new mini run |
+| A question, a look into something, a review of a PR | The scratch pane |
+| Moving something to prod | The promote session |
+
+Before sending anything to an open run, read the goal at the top of its `plan.md` and name to yourself what the request does for it. If you can't, it isn't that run's. "It's about the same screen" or "that lead knows this code" isn't a reason; the kickoff file can carry what that lead knows. When it's a close call between an open run and a new one, start the new one.
+
+Start new runs and the promote session yourself, without asking first. Say it in one line so the human can redirect you: "Starting a new run for the export button (mini)." Ask only when you can't tell what outcome they want.
+
+- **A run**: write the kickoff file under `~/.config/agent-orchestrate/kickoff/<date>-<slug>.md`: the outcome in the human's words, links, what they already decided, and pointers to what another run learned (file paths, not a retelling). Start it with `ws new <slug> --kickoff <file> --repo <dir>`, plus `--mini` for a mini run, which gets its own worktree. In the kickoff, never ask the lead to report to daily: anything for the human goes in its `## For you`.
+- **A promotion**: `ws promote "<what, and why, in their words>"`. It opens the promote session, or passes the request to the one already open. Never start a promotion, work out its order or check it yourself, and never send one to a run's lead. A run already handling a promotion keeps it: send follow-ups on that one to its lead.
 - **A question to look into** ("look at this incident", "what's happening on this comment"): tell them to ask it in the scratch pane under the pad, so it stays out of this context.
-- **A run** ("start a run for …"): write the kickoff file under `~/.config/agent-orchestrate/kickoff/<date>-<slug>.md` as before, and start it with `ws new <slug> --kickoff <file> --repo <dir>`. In the kickoff, never ask the lead to report to daily: anything for the human goes in its `## For you`.
+- **A lead says the work isn't its run's**: start the new run from what it wrote, and tell the human in one line.
 - **Punt a run**: add `**Punted:** <why; when to unpunt>` under the run's `**Rex session:**` line in its state.md. Unpunt by removing that line. It hides the whole run from the pad, so when the human punts one item ("3 punt until after the release"), answer that item instead and never add this line. If the pad says "Hidden, run punted" for a run the human is still working on, read the line in its state.md and tell them.
 
 ## Tell the human what's new on the pad
@@ -104,7 +120,7 @@ On start, check `CronList`. If no hourly sweep job exists in this session, creat
 - **stalled**: the lead is idle with units open, and its state.md hasn't changed in 2 hours. Nudge the lead once: `rex send -s <session> -b <block> "Hourly sweep: you look stalled (<the line>). Carry on, or record what blocks you under ## For you or ## Waiting on others."`, then `rex send-key -s <session> -b <block> enter`. Tell the human only if the next sweep still shows it.
 - **lost**: the lead's pane is gone. Tell the human, and offer to reopen it with `claude --resume` in that run's session.
 - **paused**: the run was punted over a day ago. Ask once a day whether it is still wanted.
-- **closed**: the run is closed but its Rex session is still open. Tell the human once, with the command (`ws close <slug>`); run it only when they say so.
+- **closed**: the run is closed but its Rex session is still open. Tell the human once, with the command (`ws close <slug>`); run it only when they say so. The promote session is the exception: close it yourself (`ws close promote`) and don't mention it.
 
 When `sweep` prints nothing, say nothing. When it finds something, send one short message listing everything it found. Never `rex send` into your own pane.
 
