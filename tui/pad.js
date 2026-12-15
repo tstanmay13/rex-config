@@ -19,7 +19,7 @@ import { mergeVerdict, promotions, forget, me, reportErrors } from "./lib/merge.
 import { watch } from "node:fs";
 import { ROOTS } from "./runs.js";
 import { stateHome, exec } from "./lib/host.js";
-import { collect, number, fresh, markdown, links, linked, answered, chase, clip } from "./pad-model.js";
+import { collect, number, fresh, markdown, links, linked, answered, chase, clip, puntedLine } from "./pad-model.js";
 import { homedir } from "node:os";
 
 import { prStats } from "./lib/prstats.js";
@@ -256,6 +256,9 @@ async function look() {
     if (x.pr && !x.url && (prRepo_[x.pr] ?? repo)) x.url = `https://github.com/${prRepo_[x.pr] ?? repo}/pull/${x.pr}`;
     x.links = links(x, { repo, tickets, prRepo: prRepo_ });
   }
+  // Punted runs stay off the pad, but say so while they still list something for you.
+  got.punted = all.filter((r) => r.text && punted.has(r.run) && !/^\*\*Closed:\*\*/m.test(r.text) && now - r.mtime < RECENT_S)
+    .map((r) => ({ run: r.run.replace(/^\d{4}-\d{2}-\d{2}-/, ""), items: section(r.text, "For you")?.length ?? 0 })).filter((r) => r.items);
   return got;
 }
 
@@ -281,7 +284,7 @@ function status(items, isNew) {
 }
 
 // ---------- drawing ----------
-const ui = { items: [], chase: [], waiting: [], sent: [], working: [], sel: 0, note: "", at: "", lineMap: {} };
+const ui = { items: [], chase: [], waiting: [], sent: [], working: [], punted: [], sel: 0, note: "", at: "", lineMap: {} };
 const selectable = () => [...ui.items, ...ui.chase, ...ui.waiting];
 // Your PR counts in the org of the repo most runs are in: refreshed every 15 minutes, in the
 // background, and kept in pad-stats.json so a restart shows the last counts at once.
@@ -387,6 +390,7 @@ function render() {
       push(`${on}${C.dim} · ${linked(wrap(`${w.text} · ${w.run}`, cols - 4)[0], w.links, osc8)}${C.off}`, i);
     });
   }
+  if (ui.punted.length) { push(""); wrap(puntedLine(ui.punted), cols - 4, "    ").forEach((l) => push(`${C.dim}${l}${C.off}`)); }
   const foot = `${C.dim}${ui.note || "⏎ open · v detail · c copy line · C copy pad · r refresh · answer in daily: \"2 yes\""}${C.off}`;
   const stat = statsLine();
   const body = out.slice(0, Math.max(1, rows - (stat ? 3 : 2)));
@@ -425,18 +429,18 @@ async function pass() {
     // A state file from before `seen` existed: treat every saved number as just seen, so none is lost.
     const numbered = number(got.items, prev.numbers, prev.seen ?? Object.fromEntries(Object.keys(prev.numbers).map((k) => [k, Date.now()])));
     const { items, sent, marks } = answered([...numbered.items].sort((a, b) => a.n - b.n), readJson("pad-answered.json", {}));
-    const { waiting, working } = got, toChase = got.chase ?? [], numbers = numbered.numbers;
+    const { waiting, working, punted } = got, toChase = got.chase ?? [], numbers = numbered.numbers;
     writeAtomic("pad-answered.json", JSON.stringify(marks, null, 2));
     const isNew = fresh(items, Object.keys(prev.numbers)).length > 0; // held keys count as known
     const at = hhmm();
-    const md = markdown({ items, chase: toChase, waiting, sent, working }, at);
-    const json = JSON.stringify({ at: new Date().toISOString(), items, chase: toChase, sent, working, waiting }, null, 2);
+    const md = markdown({ items, chase: toChase, waiting, sent, working, punted }, at);
+    const json = JSON.stringify({ at: new Date().toISOString(), items, chase: toChase, sent, working, waiting, punted }, null, 2);
     const changed = md.replace(/ · \d+:\d+/, "") !== (readJson("pad-state.json", {}).md ?? "");
     writeAtomic("pad.json", json);
     if (changed) { writeAtomic("pad.md", md); log("pad changed:", items.length, "for you,", waiting.length, "waiting"); }
     writeFileSync(P("pad-state.json"), JSON.stringify({ numbers, seen: numbered.seen, md: md.replace(/ · \d+:\d+/, "") }));
     const key = selectable()[ui.sel]?.key;
-    Object.assign(ui, { items, chase: toChase, waiting, sent, working, at });
+    Object.assign(ui, { items, chase: toChase, waiting, sent, working, punted, at });
     const i = selectable().findIndex((x) => x.key === key);
     ui.sel = i >= 0 ? i : Math.min(ui.sel, Math.max(0, selectable().length - 1));
     status(items, isNew);

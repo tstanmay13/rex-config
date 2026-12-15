@@ -220,8 +220,14 @@ const known = (x, p) => p.has(seenKey(x)) || (!x.again && x.alias && p.has(x.ali
 export const fresh = (items, prevKeys = []) => { const p = new Set(prevKeys); return items.filter((x) => !known(x, p)); };
 
 
+// One line for the punted runs that still list something for you: punting hides a run's items, and
+// a lead once wrote a "**Punted:**" line about one item, which hid its whole run with no trace.
+// punted: [{ run, items }]. Empty string when there are none.
+export const puntedLine = (punted = []) => punted.length
+  ? `Hidden, run punted: ${punted.map((p) => `${p.run} (${p.items} for you)`).join(", ")}` : "";
+
 // The pad as markdown, for pad.md (daily and you read the same thing).
-export function markdown({ items, chase = [], waiting, sent = [], working = [] }, at) {
+export function markdown({ items, chase = [], waiting, sent = [], working = [], punted = [] }, at) {
   const out = [items.length ? `**Waiting on you** · ${at}` : `**Nothing needs you right now** · ${at}`, ""];
   for (const x of items) {
     const tail = [x.run, x.why, x.advice].filter(Boolean).join(" · ");
@@ -240,6 +246,7 @@ export function markdown({ items, chase = [], waiting, sent = [], working = [] }
     out.push("", "Waiting on others");
     for (const w of waiting) out.push(linked(`- ${w.text} · ${w.run}`, w.links, md));
   }
+  if (punted.length) out.push("", puntedLine(punted));
   return out.join("\n") + "\n";
 }
 
@@ -247,7 +254,7 @@ export function markdown({ items, chase = [], waiting, sent = [], working = [] }
 // the pad shows and daily never writes it from memory. Every item on one line with its links;
 // "(new)" on items not in `prevKeys` (the keys the last block showed; null: mark nothing);
 // the other lists only as counts. Returns { text, keys }.
-export function padBlock({ items = [], chase = [], waiting = [], working = [], sent = [] }, prevKeys = null) {
+export function padBlock({ items = [], chase = [], waiting = [], working = [], sent = [], punted = [] }, prevKeys = null) {
   const prev = prevKeys && new Set(prevKeys);
   const out = ["**Pad**", ""];
   if (!items.length) out.push("Nothing needs you.");
@@ -264,6 +271,7 @@ export function padBlock({ items = [], chase = [], waiting = [], working = [], s
     plural(chase.length, "review to chase", "reviews to chase"),
   ];
   out.push("", `Also on the pad: ${also.join(", ")}.`);
+  if (punted.length) out.push(`${puntedLine(punted)}.`);
   return { text: out.join("\n") + "\n", keys: items.map(seenKey) };
 }
 

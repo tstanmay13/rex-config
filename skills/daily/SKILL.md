@@ -67,7 +67,7 @@ Then reply in one or two lines: what you sent where. Nothing else.
 
 - **A question to look into** ("look at this incident", "what's happening on this comment"): tell them to ask it in the scratch pane under the pad, so it stays out of this context.
 - **A run** ("start a run for …"): write the kickoff file under `~/.config/agent-orchestrate/kickoff/<date>-<slug>.md` as before, and start it with `ws new <slug> --kickoff <file> --repo <dir>`. In the kickoff, never ask the lead to report to daily: anything for the human goes in its `## For you`.
-- **Punt a run**: add `**Punted:** <why; when to unpunt>` under the run's `**Rex session:**` line in its state.md. Unpunt by removing that line.
+- **Punt a run**: add `**Punted:** <why; when to unpunt>` under the run's `**Rex session:**` line in its state.md. Unpunt by removing that line. It hides the whole run from the pad, so when the human punts one item ("3 punt until after the release"), answer that item instead and never add this line. If the pad says "Hidden, run punted" for a run the human is still working on, read the line in its state.md and tell them.
 
 ## Tell the human what's new on the pad
 

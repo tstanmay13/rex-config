@@ -324,3 +324,10 @@ test("a mark from before marks kept the question takes the text it first sees", 
   assert.equal(got.sent.length, 1);
   assert.equal(answered([{ ...x, text: "Do another thing [C1]" }], got.marks).items.length, 1);
 });
+
+test("a punted run that still lists items for you is named, not silently hidden", () => {
+  const punted = [{ run: "x", items: 3 }];
+  assert.match(markdown({ items: [], waiting: [], punted }, "1:00"), /Hidden, run punted: x \(3 for you\)/);
+  assert.match(padBlock({ punted }).text, /Hidden, run punted: x \(3 for you\)\./);
+  assert.doesNotMatch(padBlock({}).text, /punted/);
+});
