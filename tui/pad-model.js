@@ -216,7 +216,48 @@ export function number(items, prev = {}, seen = {}, now = Date.now()) {
 // What an item is remembered by once the human has been told of it. A question asked again after an
 // answer (see `answered`) has its own, so it is announced once more.
 export const seenKey = (x) => x.again ?? x.key;
-const known = (x, p) => p.has(seenKey(x)) || (!x.again && x.alias && p.has(x.alias));
+const known = (x, p) => x.parts ? x.parts.every((y) => known(y, p)) : p.has(seenKey(x)) || (!x.again && x.alias && p.has(x.alias));
+export const seenKeys = (items) => items.flatMap((x) => (x.parts ?? [x]).map(seenKey));
+
+// A run's questions and answers as one item, answered in one go ("2 yes to all, except b: no").
+// A run that lists two or more decisions, to-dos or "Answer: …" lines gets one item whose `parts`
+// are those lines: the ones needing a reply carry a letter that stays theirs while they are listed;
+// answers to what the human asked (`reply`) need none. Merges, promotions, incidents and a whole
+// planning list ([G1]) keep their own number. `numbers` are the pad's saved numbers: a run that has
+// a group keeps it down to its last line, so its number holds. `letters` is the last pass's.
+// Returns { items, letters }.
+const isReply = (x) => /^answer:/i.test(x.text);
+const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
+const bare = (t) => t.replace(/\s*\[[^\]]+\]\s*$/, ""); // the [tag] is for agents
+export function group(items, numbers = {}, letters = {}) {
+  const by = {}, out = [], kept = {};
+  const keyOf = (x) => (["decide", "do"].includes(x.kind) && x.state && !/^G\d+$/.test(x.tag ?? "") ? `g:${x.state}` : null);
+  for (const x of items) { const k = keyOf(x); if (k) (by[k] ??= []).push(x); }
+  for (const x of items) {
+    const k = keyOf(x), all = k && by[k];
+    if (!all || (all.length < 2 && !numbers[k])) { out.push(x); continue; }
+    if (all[0] !== x) continue;
+    const named = number(all.filter((y) => !isReply(y)).map((y) => ({ ...y, kind: "do" })), letters[k]?.numbers, letters[k]?.seen);
+    kept[k] = { numbers: named.numbers, seen: named.seen };
+    const asks = named.items.map(({ n, ...y }) => ({ ...y, advice: bare(y.advice ?? ""), kind: all.find((z) => z.key === y.key).kind, letter: n <= 26 ? String.fromCharCode(96 + n) : `z${n - 26}` }));
+    const replies = all.filter(isReply).map((y) => ({ ...y, reply: true, text: y.text.replace(/^answer:\s*/i, "") }));
+    const body = (y) => (y.detail ?? "").split("\n").filter((l) => !/^###\s/.test(l)).join("\n").trim();
+    const detail = [
+      ...asks.map((y) => [`### ${y.letter}. ${bare(y.text)}`, y.why, y.advice && `→ ${y.advice}`, body(y)].filter(Boolean).join("\n")),
+      replies.length && ["### Answers to what you asked", ...replies.map((y) => `- ${bare(y.text)}`)].join("\n"),
+    ].filter(Boolean).join("\n\n");
+    out.push({
+      key: k, kind: asks.some((y) => y.kind === "decide") ? "decide" : "do", run: x.run, state: x.state, session_id: x.session_id, lead: x.lead,
+      text: [asks.length && many(asks.length, "thing to answer", "things to answer"), replies.length && many(replies.length, "answer to what you asked", "answers to what you asked")].filter(Boolean).join(", "),
+      advice: "", why: "", pr: null, url: null, tag: null, parts: [...asks, ...replies], detail,
+      detailRefs: [...new Set(asks.flatMap((y) => y.detailRefs ?? []))], links: Object.assign({}, ...all.map((y) => y.links ?? {})),
+    });
+  }
+  return { items: out, letters: kept };
+}
+// The lines under a grouped item, as nested markdown; `isNew(part)` adds "(new)".
+const partLines = (x, isNew = () => false) => (x.parts ?? []).filter((y) => !y.reply)
+  .map((y) => linked(`   - **${y.letter}** ${bare(y.text)}${[y.why, y.advice].filter(Boolean).map((t) => ` — ${t}`).join("")}${isNew(y) ? " (new)" : ""}`, y.links, md));
 export const fresh = (items, prevKeys = []) => { const p = new Set(prevKeys); return items.filter((x) => !known(x, p)); };
 
 
@@ -231,7 +272,7 @@ export function markdown({ items, chase = [], waiting, sent = [], working = [], 
   const out = [items.length ? `**Waiting on you** · ${at}` : `**Nothing needs you right now** · ${at}`, ""];
   for (const x of items) {
     const tail = [x.run, x.why, x.advice].filter(Boolean).join(" · ");
-    out.push(linked(`${x.n}. ${x.kind === "answer" ? `Answer: ${x.text}` : x.text}${tail ? ` — ${tail}` : ""}`, x.links, md));
+    out.push(linked(`${x.n}. ${x.kind === "answer" ? `Answer: ${x.text}` : x.text}${tail ? ` — ${tail}` : ""}`, x.links, md), ...partLines(x));
   }
   if (chase.length) {
     out.push("", "Reviews to chase");
@@ -262,7 +303,7 @@ export function padBlock({ items = [], chase = [], waiting = [], working = [], s
     const tail = [x.run, x.why, x.advice].filter(Boolean).join(" · ");
     const isNew = prev && !known(x, prev);
     const text = x.text.replace(/\s*\[[^\]]+\]\s*$/, ""); // the [tag] is for agents
-    out.push(linked(`${x.n}. ${x.kind === "answer" ? `Answer: ${text}` : text}${tail ? ` — ${tail}` : ""}${isNew ? " (new)" : ""}`, x.links, md));
+    out.push(linked(`${x.n}. ${x.kind === "answer" ? `Answer: ${text}` : text}${tail ? ` — ${tail}` : ""}${isNew && !x.parts?.some((y) => !y.reply) ? " (new)" : ""}`, x.links, md), ...partLines(x, (y) => prev && !known(y, prev)));
   }
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   const also = [
@@ -272,7 +313,7 @@ export function padBlock({ items = [], chase = [], waiting = [], working = [], s
   ];
   out.push("", `Also on the pad: ${also.join(", ")}.`);
   if (punted.length) out.push(`${puntedLine(punted)}.`);
-  return { text: out.join("\n") + "\n", keys: items.map(seenKey) };
+  return { text: out.join("\n") + "\n", keys: seenKeys(items) };
 }
 
 // What the pad's copy keys put on the clipboard, for pasting into Slack: `html` keeps every link
@@ -287,6 +328,11 @@ export function clip(rows) {
     const t = `${r.n ? `${r.n}. ` : ""}${r.kind === "answer" ? `Answer: ${r.text}` : r.text}`;
     html.push(linked(esc(t), r.links, (k, url) => `<a href="${esc(url)}">${k}</a>`));
     plain.push(linked(t, r.links, (k, url) => `${k} (${url})`));
+    for (const y of (r.parts ?? []).filter((y) => !y.reply)) {
+      const l = `${y.letter}. ${bare(y.text)}`;
+      html.push(linked(esc(l), y.links, (k, url) => `<a href="${esc(url)}">${k}</a>`));
+      plain.push(linked(l, y.links, (k, url) => `${k} (${url})`));
+    }
   }
   return { html: html.join("<br>"), plain: plain.join("\n") };
 }

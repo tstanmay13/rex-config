@@ -11,7 +11,7 @@
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { stateHome } from "./lib/host.js";
-import { fresh, seenKey } from "./pad-model.js";
+import { fresh, seenKeys } from "./pad-model.js";
 
 const POLL_MS = 5_000, SETTLE_MS = 20_000, KEEP_MS = 7 * 86400_000;
 const padPath = join(stateHome(), "pad.json"), seenPath = join(stateHome(), "daily-seen.json");
@@ -27,17 +27,26 @@ function saveSeen(seen, keys) {
 }
 
 const seen = read(seenPath, null) ?? {};
-if (!existsSync(seenPath)) saveSeen(seen, items().map(seenKey));
+if (!existsSync(seenPath)) saveSeen(seen, seenKeys(items()));
 
 for (;;) {
   if (fresh(items(), Object.keys(seen)).length) {
     await sleep(SETTLE_MS);
     const got = fresh(items(), Object.keys(seen));
     if (got.length) {
-      saveSeen(seen, got.map(seenKey));
+      const before = Object.keys(seen);
+      saveSeen(seen, seenKeys(got));
       console.log(`New on the pad (${got.length}):`);
       for (const x of got) {
         console.log(`${x.n}. [${x.kind}] ${x.text} — ${x.run}${x.state ? ` · state: ${x.state}` : ""}`);
+        if (x.parts) {
+          for (const y of x.parts) {
+            const isNew = fresh([y], before).length ? " (new)" : "";
+            console.log(`   ${y.reply ? "answer:" : `${y.letter}.`} ${y.text}${y.why ? ` — ${y.why}` : ""}${y.advice ? ` — ${y.advice}` : ""}${isNew}`);
+          }
+          console.log("   (background for each: the item's detail in pad.json)");
+          continue;
+        }
         if (x.again) console.log(`   ${x.why}`);
         if (x.advice) console.log(`   lead recommends: ${x.advice}`);
         // The start of its Decisions entry; the whole entry is the item's `detail` in pad.json.

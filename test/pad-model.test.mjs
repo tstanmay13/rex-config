@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { collect, number, fresh, markdown, splitAdvice, isQuestion, links, linked, answered, padBlock, seenKey } from "../tui/pad-model.js";
+import { collect, number, fresh, markdown, splitAdvice, isQuestion, links, linked, answered, padBlock, seenKey, group, seenKeys } from "../tui/pad-model.js";
 
 const run = { run: "2026-12-09-alpha", session_id: "session:a", lead: "block:a" };
 const fy = (ask, pr = null) => ({ ask, pr, url: pr ? `https://github.com/o/r/pull/${pr}` : null });
@@ -330,4 +330,27 @@ test("a punted run that still lists items for you is named, not silently hidden"
   assert.match(markdown({ items: [], waiting: [], punted }, "1:00"), /Hidden, run punted: x \(3 for you\)/);
   assert.match(padBlock({ punted }).text, /Hidden, run punted: x \(3 for you\)\./);
   assert.doesNotMatch(padBlock({}).text, /punted/);
+});
+
+test("a run's questions and answers are one item: lettered questions, answers folded in", () => {
+  const it = (tag, text, o = {}) => ({ key: `t:r:${tag}`, tag, kind: "do", run: "r", state: "/r/state.md", text, advice: "", why: "", ...o });
+  const list = [
+    it("A1", "Open links on the web? [A1]", { kind: "decide", advice: "I'd do it" }), it("B1", "Answer: the test passed [B1]"),
+    it("C1", "Close the old PR [C1]"), it("G1", "Answer the 5 planning questions? [G1]", { kind: "decide" }),
+    it(null, "Merge #9", { key: "pr:9", kind: "merge" }), it("Z", "Alone", { state: "/other/state.md", run: "other" }),
+  ];
+  const one = group(list);
+  assert.deepEqual(one.items.map((x) => x.key), ["g:/r/state.md", "t:r:G1", "pr:9", "t:r:Z"]);
+  const g = one.items[0];
+  assert.equal(g.text, "2 things to answer, 1 answer to what you asked");
+  assert.deepEqual(g.parts.map((x) => [x.letter, x.tag, !!x.reply]), [["a", "A1", false], ["b", "C1", false], [undefined, "B1", true]]);
+  assert.match(g.detail, /### a\. Open links on the web\?\n→ I'd do it/);
+  const block = padBlock({ items: [{ ...g, n: 2 }] }, ["t:r:A1", "t:r:B1"]);
+  assert.match(block.text, /2\. 2 things to answer.*— r\n   - \*\*a\*\* Open links on the web\? — I'd do it\n   - \*\*b\*\* Close the old PR \(new\)/);
+  assert.deepEqual(block.keys, seenKeys([g]));
+  assert.equal(fresh([g], seenKeys([g])).length, 0);
+  assert.equal(fresh([g], ["t:r:A1", "t:r:B1"]).length, 1);
+  // b keeps its letter when a goes, and the run keeps its one item down to the last line.
+  const later = group([list[2]], { "g:/r/state.md": 2 }, one.letters);
+  assert.deepEqual(later.items[0].parts.map((x) => x.letter), ["b"]);
 });

@@ -34,6 +34,18 @@ A pad line is a reminder, not enough to decide on. When you bring up a `decide` 
 
 If there's no write-up, build the same five parts from the item's `state` file (its For you line, the unit's row and the report it points to), and ask the lead to add one: `rex send -b <lead> "Add a ## Decisions write-up for \"<item>\" (question, background, options, recommendation, links)."` then `send-key enter`. Never answer the human with only the pad line repeated.
 
+### A run's questions, as one item
+
+A run with two or more things for the human is one pad item with `parts`: lettered lines that need a reply, and `reply: true` lines, which only answer something the human asked. When you bring it up, write it once, as one list:
+
+- each lettered line: the question in full, one or two sentences of background from its `detail`, then "→" and the lead's recommendation. Skip the five-part form above; give the full write-up of one line when they ask ("what is 2b").
+- then the `reply` lines together under "Answers to what you asked", one short bullet each, in plain words. They need nothing from the human: never number them, ask about them or repeat them in a later reply.
+- end with how to answer: "`2 yes to all`, or `2 yes to all, except b: …`".
+
+On a later wake-up, write out only the lines marked (new).
+
+Send the reply with one `pad --answer`: `pad --answer 2 "yes to all, except b: keep it open"` covers every line and clears the answers they have read. If they answered only some lines, name just those: `pad --answer 2ac "yes"`; the rest stay on the pad. Different answers to different lines are separate calls (`2a "yes"`, `2c "no"`).
+
 ### Planning questions
 
 An item tagged `[G1]`, `[G2]`… is a lead's whole list of planning questions, answered in one go. Its `detailRefs` in `pad.json` names the file with the full list (`reports/questions-<n>.md` in the run's folder). When you bring it up, print every question from that file, follow-ups and recommendations included, in place of the five parts above. Don't shorten it, split it over replies or ask the questions one by one. End the list with how to answer: "`<n> yes to all`, or `<n> yes to all, except Q3: …`".

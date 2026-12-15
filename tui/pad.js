@@ -19,7 +19,7 @@ import { mergeVerdict, promotions, forget, me, reportErrors } from "./lib/merge.
 import { watch } from "node:fs";
 import { ROOTS } from "./runs.js";
 import { stateHome, exec } from "./lib/host.js";
-import { collect, number, fresh, markdown, links, linked, answered, chase, clip, puntedLine } from "./pad-model.js";
+import { collect, number, fresh, markdown, links, linked, answered, chase, clip, puntedLine, group, seenKeys, HOLD_MS } from "./pad-model.js";
 import { homedir } from "node:os";
 
 import { prStats } from "./lib/prstats.js";
@@ -38,14 +38,19 @@ const writeAtomic = (f, s) => { const tmp = P(`${f}.tmp`); writeFileSync(tmp, s)
 // "Answered, waiting on the lead" at once, instead of waiting for the lead to edit its state.md.
 function markAnswered(it, answer) {
   const marks = readJson("pad-answered.json", {});
-  marks[it.key] = { answer: answer || "answered", at: new Date().toISOString(), text: it.text };
+  for (const x of it.parts ?? [it]) marks[x.key] = { answer: answer || "answered", at: new Date().toISOString(), text: x.reply ? `Answer: ${x.text}` : x.text };
   writeAtomic("pad-answered.json", JSON.stringify(marks, null, 2));
   writeFileSync(P("pad-refresh"), new Date().toISOString());
 }
-const padItem = (n) => {
-  const it = readJson("pad.json", { items: [] }).items.find((x) => String(x.n) === String(n));
-  if (!it) { console.error(`no item ${n} on the pad`); process.exit(1); }
-  return it;
+// Item "2", or only some lines of a grouped one: "2b", "2bd".
+const padItem = (arg) => {
+  const [, n, only] = /^(\d+)([a-z]*)$/i.exec(String(arg)) ?? [];
+  const it = readJson("pad.json", { items: [] }).items.find((x) => String(x.n) === n);
+  if (!it) { console.error(`no item ${arg} on the pad`); process.exit(1); }
+  if (!only) return it;
+  const parts = [...only.toLowerCase()].map((l) => it.parts?.find((x) => x.letter === l));
+  if (parts.includes(undefined)) { console.error(`item ${n} has no line ${[...only].filter((_, i) => !parts[i]).join(", ")}`); process.exit(1); }
+  return { ...it, parts };
 };
 if (process.argv[2] === "--answered") {
   const it = padItem(process.argv[3]);
@@ -63,14 +68,21 @@ if (process.argv[2] === "--answer") {
   const answer = process.argv.slice(4).join(" ").trim();
   if (!answer) { console.error("usage: pad --answer N \"<answer>\""); process.exit(1); }
   if (!it.state) { console.error(`item ${it.n} has no run to answer (${it.kind})`); process.exit(1); }
-  const what = it.text.replace(/\s*\[[^\]]+\]\s*$/, "");
-  const tag = it.tag ? `[${it.tag}] ` : "";
-  appendFileSync(join(dirname(it.state), "inbox.md"), `- ${new Date().toISOString().slice(0, 16)}Z ${tag}"${what}": ${answer}\n`);
+  const bare = (x) => x.text.replace(/\s*\[[^\]]+\]\s*$/, ""), what = bare(it);
+  const tag = it.tag ? `[${it.tag}] ` : "", at = `${new Date().toISOString().slice(0, 16)}Z`;
+  // A grouped item: one inbox line per question, with the letter the answer refers to, and one
+  // line for the answers the human has now read.
+  const asks = (it.parts ?? []).filter((x) => !x.reply), read = (it.parts ?? []).filter((x) => x.reply);
+  const lines = it.parts ? asks.map((x) => `- ${at} ${x.tag ? `[${x.tag}] ` : ""}(${x.letter}) "${bare(x)}": ${answer}`) : [`- ${at} ${tag}"${what}": ${answer}`];
+  if (read.length) lines.push(`- ${at} Read by the human, remove from For you: ${read.map((x) => (x.tag ? `[${x.tag}]` : `"${bare(x)}"`)).join(" ")}${asks.length ? "" : ` (they said: ${answer})`}`);
+  appendFileSync(join(dirname(it.state), "inbox.md"), lines.join("\n") + "\n");
   let told = "saved to inbox.md only: ";
   if (!it.session_id || !it.lead) told += "the run names no lead pane";
   else if (!isClaude(await paneProcess(it.session_id, it.lead))) told += "the lead's pane isn't running Claude Code; it reads inbox.md when it resumes";
   else {
-    const msg = `From the human via daily, on your For you item ${tag}"${what}": ${answer}. It is in inbox.md too; record it in state.md and clear that inbox line.`;
+    const msg = it.parts
+      ? `From the human via daily, on your For you items (${asks.map((x) => `${x.letter} = ${x.tag ?? bare(x)}`).join(", ") || "the answers they asked for"}): ${answer}. inbox.md has one line per item; record each in state.md and clear those inbox lines.`
+      : `From the human via daily, on your For you item ${tag}"${what}": ${answer}. It is in inbox.md too; record it in state.md and clear that inbox line.`;
     const sent = await exec("rex", ["send", "-s", it.session_id, "-b", it.lead, msg]);
     const enter = sent.code === 0 ? await exec("rex", ["send-key", "-s", it.session_id, "-b", it.lead, "enter"]) : sent;
     told = enter.code === 0 ? "sent to the lead and saved to inbox.md" : `saved to inbox.md only: typing to the lead failed (${(enter.stderr || "").trim().slice(0, 100)})`;
@@ -352,10 +364,16 @@ function render() {
     const tag = (/\s*\[([^\]]+)\]\s*$/.exec(x.text) ?? [])[1];
     const text = (x.kind === "answer" ? `Answer: ${x.text}` : x.text).replace(/\s*\[[^\]]+\]\s*$/, "");
     wrap(text, cols - 4, "    ").forEach((l, j) => push(`${j ? on : head}${C.text}${linked(l, x.links, osc8)}${C.off}`, i));
+    for (const y of (x.parts ?? []).filter((y) => !y.reply)) {
+      const l = [y.text.replace(/\s*\[[^\]]+\]\s*$/, ""), y.why].filter(Boolean).join(" · ");
+      wrap(l, cols - 7, "").forEach((w, j) => push(`${on}    ${C.bold}${j ? " " : y.letter}${C.off}${on}  ${C.text}${linked(w, y.links, osc8)}${C.off}`, i));
+      if (y.advice) for (const w of wrap(`→ ${y.advice}`, cols - 7, "")) push(`${on}       ${C.dim}${linked(w, y.links, osc8)}${C.off}`, i);
+    }
     const tail = [tag ? `${x.run} ${tag}` : x.run, x.why, x.advice].filter(Boolean).join(" · ");
     for (const l of wrap(tail, cols - 4, "    ")) push(`${on}    ${C.dim}${linked(l.trimStart(), x.links, osc8)}${C.off}`, i);
     // The selected item previews its Decisions entry; `v` shows all of it.
-    if (on && x.detail) {
+    if (on && x.parts) push(`${on}    ${C.dim}│ v: background and answers${C.off}`, i);
+    else if (on && x.detail) {
       const lines = preview(x.detail);
       for (const l of lines.slice(0, 2)) push(`${on}    ${C.dim}│ ${l.length > cols - 7 ? `${l.slice(0, cols - 8)}…` : l}${C.off}`, i);
       push(`${on}    ${C.dim}│ v: full detail${lines.length > 2 ? ` (${lines.length} lines)` : ""}${C.off}`, i);
@@ -426,19 +444,24 @@ async function pass() {
     const got = await look();
     if (settling()) { soon(1000); return; }
     const prev = readJson("pad-state.json", { numbers: {} });
+    const { items: open, sent, marks } = answered(got.items, readJson("pad-answered.json", {}));
+    const grouped = group(open, prev.numbers, prev.letters);
     // A state file from before `seen` existed: treat every saved number as just seen, so none is lost.
-    const numbered = number(got.items, prev.numbers, prev.seen ?? Object.fromEntries(Object.keys(prev.numbers).map((k) => [k, Date.now()])));
-    const { items, sent, marks } = answered([...numbered.items].sort((a, b) => a.n - b.n), readJson("pad-answered.json", {}));
+    const numbered = number(grouped.items, prev.numbers, prev.seen ?? Object.fromEntries(Object.keys(prev.numbers).map((k) => [k, Date.now()])));
+    const items = [...numbered.items].sort((a, b) => a.n - b.n);
     const { waiting, working, punted } = got, toChase = got.chase ?? [], numbers = numbered.numbers;
     writeAtomic("pad-answered.json", JSON.stringify(marks, null, 2));
-    const isNew = fresh(items, Object.keys(prev.numbers)).length > 0; // held keys count as known
+    // What was listed in the last HOLD_MS is known, so a line that drops out for a pass isn't new.
+    const told = Object.fromEntries(Object.entries(prev.told ?? {}).filter(([, t]) => Date.now() - t < HOLD_MS));
+    const isNew = !!prev.told && fresh(items, Object.keys(told)).length > 0;
+    for (const k of seenKeys(items)) told[k] = Date.now();
     const at = hhmm();
     const md = markdown({ items, chase: toChase, waiting, sent, working, punted }, at);
     const json = JSON.stringify({ at: new Date().toISOString(), items, chase: toChase, sent, working, waiting, punted }, null, 2);
     const changed = md.replace(/ · \d+:\d+/, "") !== (readJson("pad-state.json", {}).md ?? "");
     writeAtomic("pad.json", json);
     if (changed) { writeAtomic("pad.md", md); log("pad changed:", items.length, "for you,", waiting.length, "waiting"); }
-    writeFileSync(P("pad-state.json"), JSON.stringify({ numbers, seen: numbered.seen, md: md.replace(/ · \d+:\d+/, "") }));
+    writeFileSync(P("pad-state.json"), JSON.stringify({ numbers, seen: numbered.seen, letters: grouped.letters, told, md: md.replace(/ · \d+:\d+/, "") }));
     const key = selectable()[ui.sel]?.key;
     Object.assign(ui, { items, chase: toChase, waiting, sent, working, punted, at });
     const i = selectable().findIndex((x) => x.key === key);
