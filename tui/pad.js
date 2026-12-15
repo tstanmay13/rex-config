@@ -38,7 +38,7 @@ const writeAtomic = (f, s) => { const tmp = P(`${f}.tmp`); writeFileSync(tmp, s)
 // "Answered, waiting on the lead" at once, instead of waiting for the lead to edit its state.md.
 function markAnswered(it, answer) {
   const marks = readJson("pad-answered.json", {});
-  marks[it.key] = { answer: answer || "answered", at: new Date().toISOString() };
+  marks[it.key] = { answer: answer || "answered", at: new Date().toISOString(), text: it.text };
   writeAtomic("pad-answered.json", JSON.stringify(marks, null, 2));
   writeFileSync(P("pad-refresh"), new Date().toISOString());
 }

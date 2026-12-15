@@ -213,7 +213,11 @@ export function number(items, prev = {}, seen = {}, now = Date.now()) {
   return { items: sorted, numbers: { ...held, ...keep }, seen: last };
 }
 
-export const fresh = (items, prevKeys = []) => { const p = new Set(prevKeys); return items.filter((x) => !p.has(x.key) && !(x.alias && p.has(x.alias))); };
+// What an item is remembered by once the human has been told of it. A question asked again after an
+// answer (see `answered`) has its own, so it is announced once more.
+export const seenKey = (x) => x.again ?? x.key;
+const known = (x, p) => p.has(seenKey(x)) || (!x.again && x.alias && p.has(x.alias));
+export const fresh = (items, prevKeys = []) => { const p = new Set(prevKeys); return items.filter((x) => !known(x, p)); };
 
 
 // The pad as markdown, for pad.md (daily and you read the same thing).
@@ -249,7 +253,7 @@ export function padBlock({ items = [], chase = [], waiting = [], working = [], s
   if (!items.length) out.push("Nothing needs you.");
   for (const x of items) {
     const tail = [x.run, x.why, x.advice].filter(Boolean).join(" · ");
-    const isNew = prev && !prev.has(x.key) && !(x.alias && prev.has(x.alias));
+    const isNew = prev && !known(x, prev);
     const text = x.text.replace(/\s*\[[^\]]+\]\s*$/, ""); // the [tag] is for agents
     out.push(linked(`${x.n}. ${x.kind === "answer" ? `Answer: ${text}` : text}${tail ? ` — ${tail}` : ""}${isNew ? " (new)" : ""}`, x.links, md));
   }
@@ -260,7 +264,7 @@ export function padBlock({ items = [], chase = [], waiting = [], working = [], s
     plural(chase.length, "review to chase", "reviews to chase"),
   ];
   out.push("", `Also on the pad: ${also.join(", ")}.`);
-  return { text: out.join("\n") + "\n", keys: items.map((x) => x.key) };
+  return { text: out.join("\n") + "\n", keys: items.map(seenKey) };
 }
 
 // What the pad's copy keys put on the clipboard, for pasting into Slack: `html` keeps every link
@@ -315,19 +319,28 @@ export function linked(s, map, as) {
 const md = (k, url) => `[${k}](${url})`;
 
 // Items the human has answered in daily (`pad.js --answered N …`) leave the numbered list at once
-// and wait, dimmed, until the lead removes them from its For you. `marks` is { key: { answer, at } };
-// a mark whose item has gone is dropped after MARK_MS. Returns { items, sent, marks }.
+// and wait, dimmed, until the lead removes them from its For you. `marks` is
+// { key: { answer, at, text } }; a mark whose item has gone is dropped after MARK_MS.
+// An answer covers only the question it was given to (`text`). A lead that asks something else
+// under the same tag gets the item listed again, with the earlier answer beside it: showing a
+// reworded question twice costs a glance, hiding a new one stalls the run.
+// Returns { items, sent, marks }.
+const sameAsk = (a, b) => { const f = (t) => (t ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim(); return f(a) === f(b); };
 export const MARK_MS = 24 * 3600_000;
 export function answered(items, marks = {}, now = Date.now()) {
-  const keep = {}, sent = [], open = [];
+  const keep = {}, sent = [], open = [], moved = new Set();
   for (const x of items) {
     const k = x.key in marks ? x.key : x.alias && x.alias in marks ? x.alias : null;
-    if (k) { keep[x.key] = marks[k]; sent.push({ ...x, answer: marks[k].answer }); } else open.push(x);
+    if (!k) { open.push(x); continue; }
+    const m = keep[x.key] = marks[k].text == null ? { ...marks[k], text: x.text } : marks[k];
+    moved.add(k);
+    if (sameAsk(m.text, x.text)) sent.push({ ...x, answer: m.answer });
+    else open.push({ ...x, again: `${x.key}@${m.at}`, why: [x.why, `asked again; you said: ${m.answer}`].filter(Boolean).join(" · ") });
   }
   // A mark whose item is missing this pass (checks restarting, a state.md mid-write) is kept for a
   // day, so the item doesn't come back as unanswered when it reappears.
   for (const [k, m] of Object.entries(marks)) {
-    if (!(k in keep) && !Object.values(keep).includes(m) && now - Date.parse(m.at) < MARK_MS) keep[k] = m;
+    if (!(k in keep) && !moved.has(k) && now - Date.parse(m.at) < MARK_MS) keep[k] = m;
   }
   return { items: open, sent, marks: keep };
 }

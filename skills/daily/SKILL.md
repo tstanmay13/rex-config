@@ -57,7 +57,7 @@ When the human answers like `2 yes`, `1 hold until Thursday`, `3 merge`, `4 done
 - **A request for work** ("run a dependency check on #N", "test it on dev"): send it to the run's lead and end the message with "Track this under ## Asked by you until the result is under For you." It then shows on the pad under "Working on what you asked", so the human can see it is happening.
 - **hold / snooze**: `pad --answer <n> "hold until <when>"`; the lead moves the item out of For you itself.
 
-`pad --answer` marks the item answered. For a merge, promotion or anything else you acted on yourself, mark it with `pad --answered <n> "<their answer, a few words>"` (once per item). The pad moves it to "Answered, waiting on the lead" at once; it leaves for good when the lead updates its For you. Never tell the human an item is handled while it still shows as open on the pad.
+`pad --answer` marks the item answered. For a merge, promotion or anything else you acted on yourself, mark it with `pad --answered <n> "<their answer, a few words>"` (once per item). The pad moves it to "Answered, waiting on the lead" at once; it leaves for good when the lead updates its For you. Never tell the human an item is handled while it still shows as open on the pad. An item marked "asked again; you said: …" has a new question under its old tag: the earlier answer doesn't cover it, so explain what changed and ask.
 
 After anything that changes GitHub (a merge, a review request), run `touch ~/.local/state/rex-config/pad-refresh` so the pad asks GitHub again now.
 

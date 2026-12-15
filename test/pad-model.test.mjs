@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { collect, number, fresh, markdown, splitAdvice, isQuestion, links, linked, answered, padBlock } from "../tui/pad-model.js";
+import { collect, number, fresh, markdown, splitAdvice, isQuestion, links, linked, answered, padBlock, seenKey } from "../tui/pad-model.js";
 
 const run = { run: "2026-12-09-alpha", session_id: "session:a", lead: "block:a" };
 const fy = (ask, pr = null) => ({ ask, pr, url: pr ? `https://github.com/o/r/pull/${pr}` : null });
@@ -296,4 +296,31 @@ test("a moved PR waits for its lead, not in Reviews to chase", async () => {
   const c = chase(got);
   assert.equal(c.chase.length, 0);
   assert.equal(c.waiting.length, 1);
+});
+
+test("a question asked again under an answered tag comes back, with the earlier answer, and is announced once", () => {
+  const item = (text) => ({ key: "t:r:C1", alias: `f:r:${text}`, tag: "C1", kind: "do", run: "r", text, why: "" });
+  const first = item("Run the check and sign in [C1]"), again = item("The check stopped: say rerun, or paste its last lines [C1]");
+  const marks = { "t:r:C1": { answer: "ran it", at: "2026-01-01T00:00:00Z", text: first.text } };
+  // Same question, only case, spacing or punctuation changed: still answered.
+  assert.equal(answered([item("run the check, and sign in  [C1]")], marks).sent.length, 1);
+  const got = answered([again], marks);
+  assert.equal(got.sent.length, 0);
+  assert.equal(got.items[0].why, "asked again; you said: ran it");
+  assert.deepEqual(got.marks, marks); // kept, so the earlier answer stays on the item
+  // Known under its plain key, it is still new once for this answer.
+  assert.equal(fresh(got.items, ["t:r:C1"]).length, 1);
+  assert.equal(fresh(got.items, ["t:r:C1", seenKey(got.items[0])]).length, 0);
+  const block = padBlock({ items: got.items.map((x) => ({ ...x, n: 1 })) }, ["t:r:C1"]);
+  assert.match(block.text, /\(new\)/);
+  assert.doesNotMatch(padBlock({ items: got.items }, block.keys).text, /\(new\)/);
+  // Answering the new question files it again.
+  assert.equal(answered([again], { "t:r:C1": { answer: "rerun", at: "2026-01-02T00:00:00Z", text: again.text } }).sent.length, 1);
+});
+
+test("a mark from before marks kept the question takes the text it first sees", () => {
+  const x = { key: "t:r:C1", kind: "do", text: "Do it [C1]" };
+  const got = answered([x], { "t:r:C1": { answer: "done", at: "2026-01-01T00:00:00Z" } });
+  assert.equal(got.sent.length, 1);
+  assert.equal(answered([{ ...x, text: "Do another thing [C1]" }], got.marks).items.length, 1);
 });
