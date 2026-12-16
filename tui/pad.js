@@ -238,6 +238,12 @@ async function look() {
       const changed = JSON.stringify(promosByRepo[repo]) !== JSON.stringify(l ?? []);
       promosByRepo[repo] = l ?? [];
       if (changed) soon();
+      for (const p of (l ?? []).filter((y) => y.state === "approved")) mergeVerdict(repo, p.pr).then((v) => {
+        const k = `promo#${p.pr}`, was = verdicts[k];
+        if (!v) return;
+        verdicts[k] = v;
+        if (was?.state !== v.state || was?.why !== v.why) soon();
+      }).catch(() => {});
     }).catch(() => {});
   }
   // Promotions only from the repos open runs are in now.

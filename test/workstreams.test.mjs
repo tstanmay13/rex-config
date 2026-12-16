@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readArgs, orchestratePrompt, standingStep } from "../tui/lib/workstreams.js";
-import { collect, chase, group } from "../tui/pad-model.js";
+import { collect, chase, group, answered } from "../tui/pad-model.js";
 import { forYouByRun, reviewByRun } from "../tui/board-model.js";
 
 test("readArgs keeps words apart from options and their values", () => {
@@ -76,4 +76,46 @@ test("a reviewed PR waiting on its author is never shown as a review to chase", 
     assert.equal(c.chase.length, 0);
     assert.match(c.waiting[0].text, /^#913 Fix approval copy — waits on kim's changes/);
   }
+});
+
+// An approval says someone looked at a promotion, not that it is safe: the session's line decides.
+const promoPad = (text, o = {}) => {
+  const run = { run: "promote", mtime: Date.now() / 1000, text };
+  return collect({ runs: [{ run: "promote", state: "/p/state.md" }], forYou: forYouByRun([run]), review: reviewByRun([run]), me: "me",
+    promos: [{ pr: 921, what: "api", state: "approved", approvedBy: ["kim"] }], ...o });
+};
+test("an approved promotion isn't offered while its session says not to merge it, or is changing it", () => {
+  const no = promoPad("## For you\n- Don't merge #921 yet: it breaks sign-in. Move it to the build before? — I'd do that [P3]\n");
+  assert.deepEqual(no.items.map((x) => [x.kind, x.tag]), [["decide", "P3"]]);
+  const changing = promoPad("## For you\n", { asked: { promote: ["Move #921 to the build before — switching it now [P3]"] } });
+  assert.deepEqual(changing.items, []);
+  assert.equal(changing.working.length, 1);
+});
+
+test("an approved promotion nobody checked waits for the promote session; with none open, GitHub's rules decide", () => {
+  const got = promoPad("## For you\n");
+  assert.deepEqual(got.items, []);
+  assert.match(got.waiting[0].text, /#921 api — approved, but the promote session hasn't checked it/);
+  const alone = (v) => collect({ promos: [{ pr: 921, what: "api", state: "approved", approvedBy: ["kim"] }], verdicts: v });
+  assert.match(alone({ "promo#921": { state: "blocked", why: "needs 1 more approval" } }).waiting[0].text, /needs 1 more approval/);
+  assert.equal(alone({ "promo#921": { state: "merge" } }).items[0].kind, "promo");
+});
+
+test("Approve #N stays yours until you approved, then waits for the others", () => {
+  const line = "## For you\n- Approve #921 api to prod — check is clean [P3 @abc1234]\n";
+  const two = promoPad(line + "- Decide the order? [P4]\n- Read the report [P5]\n", { verdicts: { "promote#921": { state: "blocked", why: "needs 1 more approval", author: "bot", head: "abc1234ff", approved: ["kim"] } } });
+  const own = group(two.items).items.find((x) => x.pr === "921");
+  assert.deepEqual([own.parts, own.why], [undefined, "needs 1 more approval"]);
+  const v = (approved, head = "abc1234ff") => ({ verdicts: { "promote#921": { state: "blocked", why: "needs 1 more approval", author: "bot", head, approved } } });
+  assert.deepEqual(promoPad(line, v(["kim"])).items.map((x) => [x.kind, x.text, x.head]), [["do", "Approve #921 api to prod", "abc1234ff"]]);
+  assert.deepEqual(promoPad(line, v(["me"])).items, []);
+  assert.match(promoPad(line, v(["kim"], "fff")).waiting[0].text, /changed since it was checked/);
+});
+
+test("approving a promotion after answering its question isn't the question asked again", () => {
+  const x = { key: "pr:921", alias: "t:promote:P3", kind: "do", text: "Approve #921 api to prod", why: "needs 1 more api review" };
+  const at = new Date().toISOString();
+  const q = answered([x], { "t:promote:P3": { answer: "yes", at, text: "Don't merge #921 yet: use the build before?" } });
+  assert.deepEqual([q.items, q.sent, q.marks], [[x], [], {}]);
+  assert.equal(answered([x], { "pr:921": { answer: "done", at, text: x.text } }).sent.length, 1);
 });

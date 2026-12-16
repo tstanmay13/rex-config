@@ -30,13 +30,14 @@ export const isQuestion = (text = "") => /^decide\b/i.test(text) || /\?\s*(\[[^\
 // Work you handed out (a run's `## Asked by you`) goes in `working`.
 // me: the human's GitHub login, when known: a waiting PR someone else wrote is never offered to merge.
 export function collect({ runs = [], forYou = {}, review = {}, verdicts = {}, promos = [], asked = {}, me = null }) {
-  const items = [], waiting = [], working = [], seenPr = new Set();
+  const items = [], waiting = [], working = [], seenPr = new Set(), spokenFor = new Set();
   // verdicts are keyed "<run>#<pr>" (the run's repo), or by the bare number in older callers.
   const verdictOf = (run, pr) => verdicts[`${run}#${pr}`] ?? verdicts[pr];
   const place = ([where, row]) => (where === "items" ? items : waiting).push(row);
   for (const r of runs) {
     const base = { run: short(r.run), state: r.state ?? null, session_id: r.session_id ?? null, lead: r.lead ?? null };
     for (const line of asked[r.run] ?? []) {
+      for (const m of line.matchAll(/(?<![\w/-])#(\d+)\b/g)) spokenFor.add(m[1]);
       const [what, status] = line.split(/\s+[—–]\s+/, 2);
       working.push({ ...base, key: `a:${r.run}:${what}`, text: what.replace(/\s*\[[^\]]+\]\s*$/, ""), status: (status ?? "").replace(/\s*\[[^\]]+\]\s*$/, "") });
     }
@@ -49,6 +50,7 @@ export function collect({ runs = [], forYou = {}, review = {}, verdicts = {}, pr
     for (const x of forYou[r.run] ?? []) { const t = tagOf(x); if (t) uses[t] = (uses[t] ?? 0) + 1; }
     for (const x of forYou[r.run] ?? []) {
       const v = x.pr ? verdictOf(r.run, x.pr) : null;
+      if (x.pr) spokenFor.add(String(x.pr));
       const tag = tagOf(x), textKey = `f:${r.run}:${x.ask}`;
       const id = tag && uses[tag] === 1 ? { key: `t:${r.run}:${tag}`, alias: textKey, tag } : { key: textKey, tag: tag || null };
       const { text, advice } = splitAdvice(x.ask ?? "");
@@ -61,7 +63,7 @@ export function collect({ runs = [], forYou = {}, review = {}, verdicts = {}, pr
         if (seenPr.has(x.pr)) continue;
         seenPr.add(x.pr);
         // Its tag or text key is the alias, so an item read as a "do" item before keeps its number.
-        place(prRow({ ...base, tag: tag || null, alias: id.key }, x, v, true));
+        place(prRow({ ...base, tag: tag || null, alias: id.key }, x, v, true, me));
         continue;
       }
       items.push({ ...base, ...id, kind: /^incident:/i.test(text) ? "incident" : isQuestion(x.ask) ? "decide" : "do", text, advice, pr: x.pr ?? null, url: x.url ?? null, why: "" });
@@ -80,9 +82,17 @@ export function collect({ runs = [], forYou = {}, review = {}, verdicts = {}, pr
     // A run already lists this promotion: keep its item (it has the context), noting an approval.
     if (seenPr.has(String(p.pr))) {
       const mine = items.find((x) => String(x.pr) === String(p.pr));
-      if (mine && p.state === "approved") mine.why = `approved by ${p.approvedBy}`;
+      if (mine && p.state === "approved" && !mine.why) mine.why = `approved by ${p.approvedBy}`;
       continue;
     }
+    // A run has some other line about it ("Don't merge #N yet: …?", or a change you asked for that
+    // it is making): that line stands, and an approval doesn't make the PR ready.
+    if (spokenFor.has(String(p.pr))) continue;
+    const v = verdicts[`promo#${p.pr}`], wait = (why) => waiting.push({ key: `promo:${p.pr}`, run: "promotion", pr: p.pr, url: p.url, text: `#${p.pr} ${p.what} — ${why}` });
+    // With a promote session open, one it has no line for hasn't been checked yet.
+    if (p.state === "approved" && runs.some((r) => r.run === "promote")) { wait("approved, but the promote session hasn't checked it"); continue; }
+    // One approval may not be all GitHub wants.
+    if (p.state === "approved" && (v?.state === "blocked" || v?.state === "checks")) { wait(v.why); continue; }
     if (p.state === "approved") items.push({ key: `promo:${p.pr}`, kind: "promo", run: "promotion", text: `Merge promotion #${p.pr} ${p.what}`, advice: "", pr: p.pr, url: p.url, why: `approved by ${p.approvedBy}` });
     else waiting.push({ key: `promo:${p.pr}`, run: "promotion", pr: p.pr, url: p.url, text: `#${p.pr} ${p.what} ${p.state === "draft" ? "draft" : "no approval yet"}` });
   }
@@ -110,6 +120,8 @@ function prRow(base, x, v, mine, me = null) {
   if (theirs && /\bwaits? on .+?'s (?:changes|reply)\b/i.test(x.ask)) return ["waiting", { ...row, ask: x.ask, text: `#${x.pr} ${tidy(x.ask, x.pr)}` }];
   if (v?.state === "merge" && !mine && (held(x.ask) || theirs)) return ["waiting", { ...row, ask: x.ask, text: `#${x.pr} ${tidy(x.ask, x.pr)}` }];
   if (v?.state === "merge") return ["items", { ...row, kind: "merge", text: `Merge #${x.pr} ${what}`.trim(), advice: "", why: mine ? "" : "GitHub lets you merge it" }];
+  // "Approve #N": your own approval is one it still needs, so it is yours to do until you gave it.
+  if (mine && v?.state === "blocked" && me && /^approve\b/i.test(x.ask) && v.author !== me && !v.approved?.includes(me)) return ["items", { ...row, kind: "do", text: `Approve #${x.pr} ${what}`.trim(), advice: "", why: v.why }];
   const label = `#${x.pr}${what ? ` ${what}` : ""}`;
   if (v?.state === "checks") return ["waiting", { ...row, text: `${label} — checks running` }];
   if (v?.state === "blocked") return ["waiting", { ...row, ask: x.ask, why: v.why, text: `${label} — ${v.why}` }];
@@ -145,7 +157,7 @@ function otherHold(ask) {
   return waits.some((w) => !REVIEW.test(w));
 }
 function whoReviews(w) {
-  const fromWhy = [...new Set([...(w.why ?? "").matchAll(/needs ([\w -]+?) review/gi)].map((m) => m[1].trim()))];
+  const fromWhy = [...new Set([...(w.why ?? "").matchAll(/needs (?:\d+ more )?([\w -]+?) review/gi)].map((m) => m[1].trim()))];
   if (fromWhy.length) return fromWhy.join(", ");
   const ask = askOf(w);
   const m = /(?:approval|review)s?\s+(?:from|by)\s+(?:an?\s+|the\s+)?([^,;—–()]+?)(?:\s+reviewer)?(?=[,;—–()]|$)/i.exec(ask)
@@ -236,7 +248,7 @@ const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 const bare = (t) => t.replace(/\s*\[[^\]]+\]\s*$/, ""); // the [tag] is for agents
 export function group(items, numbers = {}, letters = {}) {
   const by = {}, out = [], kept = {};
-  const keyOf = (x) => (["decide", "do"].includes(x.kind) && x.state && !/^G\d+$/.test(x.tag ?? "") && !isReview(x) ? `g:${x.state}` : null);
+  const keyOf = (x) => (["decide", "do"].includes(x.kind) && x.state && !/^G\d+$/.test(x.tag ?? "") && !isReview(x) && !x.key.startsWith("pr:") ? `g:${x.state}` : null);
   for (const x of items) { const k = keyOf(x); if (k) (by[k] ??= []).push(x); }
   for (const x of items) {
     const k = keyOf(x), all = k && by[k];
@@ -391,6 +403,9 @@ export function answered(items, marks = {}, now = Date.now()) {
   for (const x of items) {
     const k = x.key in marks ? x.key : x.alias && x.alias in marks ? x.alias : null;
     if (!k) { open.push(x); continue; }
+    // "Approve #N" or "Merge #N" under the tag of an answered question is the next step, not the
+    // question again.
+    if (x.key.startsWith("pr:") && marks[k].text && !/^(?:merge|approve)\b/i.test(marks[k].text)) { moved.add(k); open.push(x); continue; }
     const m = keep[x.key] = marks[k].text == null ? { ...marks[k], text: x.text } : marks[k];
     moved.add(k);
     if (sameAsk(m.text, x.text)) sent.push({ ...x, answer: m.answer });

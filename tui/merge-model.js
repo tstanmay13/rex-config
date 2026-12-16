@@ -100,14 +100,14 @@ export function verdict(pr, rules, members = () => null, owners = null) {
   const add = (short, long = short) => { block.push(short); detail.push(long); };
   if (pr.isDraft) add("draft");
   if (pr.mergeable === "CONFLICTING") add("conflicts");
-  for (const a of rules.approvals) if (ok.length < a.n) add(`needs ${a.n} approval${a.n > 1 ? "s" : ""}`, `needs ${a.n} approval${a.n > 1 ? "s" : ""} (${a.ruleset})`);
+  for (const a of rules.approvals) if (ok.length < a.n) add(ok.length ? `needs ${a.n - ok.length} more approval${a.n - ok.length > 1 ? "s" : ""}` : `needs ${a.n} approval${a.n > 1 ? "s" : ""}`, `needs ${a.n} approval${a.n > 1 ? "s" : ""} (${a.ruleset})`);
   for (const r of rules.reviewers) {
     const hit = files.filter((f) => r.patterns.some((p) => pathRe(p).test(f)));
     if (!hit.length) continue;
     const team = members(r.team);
     const got = team ? ok.filter((w) => team.logins.includes(w)).length : 0;
     const who = team?.name ?? "a required team";
-    if (got < r.min) add(`needs ${who} review`, `needs ${r.min} approval${r.min > 1 ? "s" : ""} from ${who} (${r.ruleset}) for ${hit.join(", ")}`);
+    if (got < r.min) add(got ? `needs ${r.min - got} more ${who} review` : `needs ${who} review`, `needs ${r.min} approval${r.min > 1 ? "s" : ""} from ${who} (${r.ruleset}) for ${hit.join(", ")}`);
   }
   if (rules.codeOwners.length && owners) {
     const unmet = new Set();
@@ -128,7 +128,7 @@ export function verdict(pr, rules, members = () => null, owners = null) {
   for (const c of rollup) { const k = checkName(c); if (!latest.has(k) || when(c) >= when(latest.get(k))) latest.set(k, c); }
   const failed = [...latest].filter(([k, c]) => checkState(c) === "fail" && ((c.conclusion || c.state) !== "CANCELLED" || required.has(k))).map(([k]) => k);
   if (failed.length) add(`${failed.length} check${failed.length > 1 ? "s" : ""} failing`, `checks failing: ${failed.join(", ")}`);
-  if (block.length) return { state: "blocked", author, head, why: [...new Set(block)].join(" · "), detail: [...new Set(detail)].join("; ") };
+  if (block.length) return { state: "blocked", author, head, approved: ok, why: [...new Set(block)].join(" · "), detail: [...new Set(detail)].join("; ") };
   const seen = new Set(rollup.map(checkName));
   const pending = rollup.some((c) => checkState(c) === "pending") || rules.checks.some((c) => !seen.has(c.context));
   return pending ? { state: "checks", author, head, why: "checks running", detail: "you can merge once the checks finish" } : { state: "merge", author, head, why: "you can merge", detail: "no rule you can't bypass applies" };
