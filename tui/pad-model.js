@@ -266,12 +266,14 @@ export function group(items, numbers = {}, letters = {}) {
     out.push({
       key: k, kind: asks.some((y) => y.kind === "decide") ? "decide" : "do", run: x.run, state: x.state, session_id: x.session_id, lead: x.lead,
       text: [asks.length && many(asks.length, "thing to answer", "things to answer"), replies.length && many(replies.length, "answer to what you asked", "answers to what you asked")].filter(Boolean).join(", "),
-      advice: "", why: "", pr: null, url: null, tag: null, parts: [...asks, ...replies], detail,
+      advice: asks.length ? "" : 'nothing to decide; say "read" to clear them', why: "", pr: null, url: null, tag: null, parts: [...asks, ...replies], detail,
       detailRefs: [...new Set(asks.flatMap((y) => y.detailRefs ?? []))], links: Object.assign({}, ...all.map((y) => y.links ?? {})),
     });
   }
   return { items: out, letters: kept };
 }
+// An item's number is bold text in a bullet, never "16.": markdown renders that as a numbered list
+// and counts 4, 16 as 4, 5, so the human answered numbers the pad didn't have.
 // The lines under a grouped item, as nested markdown; `isNew(part)` adds "(new)".
 const partLines = (x, isNew = () => false) => (x.parts ?? []).filter((y) => !y.reply)
   .map((y) => linked(`   - **${y.letter}** ${bare(y.text)}${[y.why, y.advice].filter(Boolean).map((t) => ` — ${t}`).join("")}${isNew(y) ? " (new)" : ""}`, y.links, md));
@@ -289,7 +291,7 @@ export function markdown({ items, chase = [], waiting, sent = [], working = [], 
   const out = [items.length ? `**Waiting on you** · ${at}` : `**Nothing needs you right now** · ${at}`, ""];
   for (const x of items) {
     const tail = [x.run, x.why, x.advice].filter(Boolean).join(" · ");
-    out.push(linked(`${x.n}. ${x.kind === "answer" ? `Answer: ${x.text}` : x.text}${tail ? ` — ${tail}` : ""}`, x.links, md), ...partLines(x));
+    out.push(linked(`- **${x.n}** ${x.kind === "answer" ? `Answer: ${x.text}` : x.text}${tail ? ` — ${tail}` : ""}`, x.links, md), ...partLines(x));
   }
   if (chase.length) {
     out.push("", "Reviews to chase");
@@ -320,7 +322,7 @@ export function padBlock({ items = [], chase = [], waiting = [], working = [], s
     const tail = [x.run, x.why, x.advice].filter(Boolean).join(" · ");
     const isNew = prev && !known(x, prev);
     const text = x.text.replace(/\s*\[[^\]]+\]\s*$/, ""); // the [tag] is for agents
-    out.push(linked(`${x.n}. ${x.kind === "answer" ? `Answer: ${text}` : text}${tail ? ` — ${tail}` : ""}${isNew && !x.parts?.some((y) => !y.reply) ? " (new)" : ""}`, x.links, md), ...partLines(x, (y) => prev && !known(y, prev)));
+    out.push(linked(`- **${x.n}** ${x.kind === "answer" ? `Answer: ${text}` : text}${tail ? ` — ${tail}` : ""}${isNew && !x.parts?.some((y) => !y.reply) ? " (new)" : ""}`, x.links, md), ...partLines(x, (y) => prev && !known(y, prev)));
   }
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   const also = [

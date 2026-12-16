@@ -56,7 +56,7 @@ test("numbers stay with their item; a new item takes the lowest free number", ()
 test("the markdown says plainly when nothing needs you", () => {
   assert.match(markdown({ items: [], waiting: [] }, "10:42"), /^\*\*Nothing needs you right now\*\* · 10:42/);
   const md = markdown({ items: [{ n: 1, kind: "decide", text: "Split it?", run: "alpha", advice: "I'd say yes", why: "" }], waiting: [{ text: "#7 needs review", run: "alpha" }] }, "9:00");
-  assert.match(md, /1\. Split it\? — alpha · I'd say yes/);
+  assert.match(md, /- \*\*1\*\* Split it\? — alpha · I'd say yes/);
   assert.match(md, /Waiting on others\n- #7 needs review · alpha/);
 });
 
@@ -246,10 +246,10 @@ test("padBlock: numbered items with links, (new) only against a previous render,
     chase: [{}], waiting: [{}, {}], working: [{}], sent: [{}],
   };
   const first = padBlock(pad, null);
-  assert.equal(first.text, "**Pad**\n\n1. Merge [#901](https://example.test/pull/901) — x · GitHub lets you merge it\n3. Pick? — r · I'd pick A\n\nAlso on the pad: 2 in progress, 2 waiting on others, 1 review to chase.\n");
+  assert.equal(first.text, "**Pad**\n\n- **1** Merge [#901](https://example.test/pull/901) — x · GitHub lets you merge it\n- **3** Pick? — r · I'd pick A\n\nAlso on the pad: 2 in progress, 2 waiting on others, 1 review to chase.\n");
   assert.deepEqual(first.keys, ["pr:901", "t:r:D2"]);
   const later = padBlock(pad, ["f:r:Pick? [D2]"]);   // shown before under its text key
-  assert.match(later.text, /1\. Merge .* \(new\)\n3\. Pick\? — r · I'd pick A\n/);
+  assert.match(later.text, /- \*\*1\*\* Merge .* \(new\)\n- \*\*3\*\* Pick\? — r · I'd pick A\n/);
   assert.match(padBlock({ items: [] }).text, /Nothing needs you\./);
 });
 
@@ -346,11 +346,21 @@ test("a run's questions and answers are one item: lettered questions, answers fo
   assert.deepEqual(g.parts.map((x) => [x.letter, x.tag, !!x.reply]), [["a", "A1", false], ["b", "C1", false], [undefined, "B1", true]]);
   assert.match(g.detail, /### a\. Open links on the web\?\n→ I'd do it/);
   const block = padBlock({ items: [{ ...g, n: 2 }] }, ["t:r:A1", "t:r:B1"]);
-  assert.match(block.text, /2\. 2 things to answer.*— r\n   - \*\*a\*\* Open links on the web\? — I'd do it\n   - \*\*b\*\* Close the old PR \(new\)/);
+  assert.match(block.text, /- \*\*2\*\* 2 things to answer.*— r\n   - \*\*a\*\* Open links on the web\? — I'd do it\n   - \*\*b\*\* Close the old PR \(new\)/);
   assert.deepEqual(block.keys, seenKeys([g]));
   assert.equal(fresh([g], seenKeys([g])).length, 0);
   assert.equal(fresh([g], ["t:r:A1", "t:r:B1"]).length, 1);
   // b keeps its letter when a goes, and the run keeps its one item down to the last line.
   const later = group([list[2]], { "g:/r/state.md": 2 }, one.letters);
   assert.deepEqual(later.items[0].parts.map((x) => x.letter), ["b"]);
+});
+
+test("the pad block has no numbered list, which markdown would renumber", () => {
+  const r = { key: "t:r:B1", tag: "B1", kind: "do", run: "r", state: "/r/state.md", text: "Answer: it passed [B1]", advice: "", why: "" };
+  const { items } = group([r, { ...r, key: "t:r:B2", tag: "B2" }]);
+  const items16 = items.map((x) => ({ ...x, n: 16 }));
+  for (const text of [padBlock({ items: items16 }).text, markdown({ items: items16, waiting: [] }, "1:00")]) {
+    assert.doesNotMatch(text, /^\s*\d+\. /m);
+    assert.match(text, /^- \*\*16\*\* 2 answers to what you asked — r · nothing to decide; say "read" to clear them$/m);
+  }
 });
