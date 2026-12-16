@@ -72,6 +72,11 @@ export function approvers(reviews = [], author = "") {
   return [...last].filter(([, s]) => s === "APPROVED").map(([w]) => w);
 }
 
+// Whose review was asked for, as logins and team names: the open requests, and everyone who has
+// reviewed (GitHub drops the request then).
+export const askedOf = (pr) => [...new Set([...(pr.reviewRequests ?? []).map((r) => r.login ?? r.slug?.split("/").pop() ?? r.name),
+  ...(pr.reviews ?? []).map((r) => r.author?.login)].filter((n) => n && n !== pr.author?.login))];
+
 const FAILED = new Set(["FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"]);
 const checkName = (c) => c.name ?? c.context ?? "";
 // "pass" | "fail" | "pending", from one statusCheckRollup entry.
@@ -131,7 +136,7 @@ export function verdict(pr, rules, members = () => null, owners = null) {
   if (block.length) return { state: "blocked", author, head, approved: ok, why: [...new Set(block)].join(" · "), detail: [...new Set(detail)].join("; ") };
   const seen = new Set(rollup.map(checkName));
   const pending = rollup.some((c) => checkState(c) === "pending") || rules.checks.some((c) => !seen.has(c.context));
-  return pending ? { state: "checks", author, head, why: "checks running", detail: "you can merge once the checks finish" } : { state: "merge", author, head, why: "you can merge", detail: "no rule you can't bypass applies" };
+  return pending ? { state: "checks", author, head, why: "checks running", detail: "you can merge once the checks finish" } : { state: "merge", author, head, approved: ok, why: "you can merge", detail: "no rule you can't bypass applies" };
 }
 
 // ---------- promotions ----------

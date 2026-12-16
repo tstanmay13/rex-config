@@ -224,7 +224,7 @@ async function look() {
     runRepo[r.run] = repo;
     const sid = rexSession(r.text)?.session_id;
     if (sid) repoBySession[sid] = repo;
-    const prs = [...(forYou[r.run] ?? []), ...(review[r.run] ?? [])].map((x) => x.pr).filter(Boolean);
+    const prs = [...(forYou[r.run] ?? []), ...(review[r.run] ?? [])].flatMap((x) => x.prs ?? [x.pr]).filter(Boolean);
     // A verdict that changes redraws at once instead of waiting for the next pass.
     for (const pr of new Set(prs)) asking(mergeVerdict(prRepo(r.run, pr, candidatesOf(r.run)) ?? repo, pr)).then((v) => {
       if (!v) return;

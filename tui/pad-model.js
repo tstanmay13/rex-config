@@ -71,11 +71,17 @@ export function collect({ runs = [], forYou = {}, review = {}, verdicts = {}, pr
     for (const x of review[r.run] ?? []) {
       // A blocker with no PR (a ticket, another team, a person) waits as the lead wrote it.
       if (!x.pr) { waiting.push({ ...base, key: `w:${r.run}:${x.ask}`, text: x.ask }); continue; }
-      if (seenPr.has(x.pr)) continue;
-      const v = verdictOf(r.run, x.pr);
-      if (v && (v.state === "merged" || v.state === "closed")) continue;
-      seenPr.add(x.pr);
-      place(prRow(base, x, v, false, me));
+      // A line can list a stack; it is about the first PR still open, and the ones above follow.
+      const left = (x.prs ?? [x.pr]).filter((n) => !["merged", "closed"].includes(verdictOf(r.run, n)?.state));
+      if (!left.length) {
+        // "gateway with #N live in prod" still waits after #N merges: only a line about the PR is done.
+        if (x.about === false) waiting.push({ ...base, key: `w:${r.run}:${x.ask}`, text: x.ask });
+        continue;
+      }
+      const [pr, ...above] = left;
+      if (seenPr.has(pr)) continue;
+      seenPr.add(pr);
+      place(prRow(base, { ...x, pr, above, ask: above.length || x.prs?.length > 1 ? aboutPr(x.ask, pr) : x.ask }, verdictOf(r.run, pr), false, me));
     }
   }
   for (const p of promos) {
@@ -102,9 +108,15 @@ export function collect({ runs = [], forYou = {}, review = {}, verdicts = {}, pr
 // Where a PR goes, decided by GitHub's verdict (tui/lib/merge.js), never by what the run wrote
 // about reviews: you can merge → for you; checks still running or a rule you can't bypass → waiting
 // on others. Without a verdict yet, the run's own list stands (`mine`: it was under For you).
+// What a line listing several PRs says about one of them: its clauses, minus the ones that open
+// with other PRs ("…; #13 also waits on billing" says nothing about #12).
+const aboutPr = (ask, pr) => ask.split(/;\s+/).filter((c) => !/^#\d{3,}\b/.test(c) || new RegExp(`#${pr}\\b`).test(c)).join("; ");
+
 function prRow(base, x, v, mine, me = null) {
-  const what = tidy(x.ask, x.pr).split(/\s+[—–]\s+/)[0];
-  const row = { ...base, key: `pr:${x.pr}`, pr: x.pr, url: x.url ?? null, sha: x.sha ?? null, head: v?.head ?? null };
+  let what = tidy(x.ask, x.pr).split(/\s+[—–]\s+/)[0];
+  if (!mine) what = what.split(/,?\s+then\s+#|;\s|,\s+#|\s+and\s+#|(?:^|\s+)waits?\s+(?:on|for)\s/)[0].trim() || /\(([^()]+)\)/.exec(x.ask)?.[0] || (v?.title ? `(${v.title})` : what);
+  const above = x.above?.length ? `then ${x.above.map((n) => `#${n}`).join(", ")} above it` : "";
+  const row = { ...base, key: `pr:${x.pr}`, pr: x.pr, url: x.url ?? null, sha: x.sha ?? null, head: v?.head ?? null, asked: v?.asked ?? [] };
   // A merge line names the commit its verifier checked ("[U3 @abc1234]"). When the PR's head has
   // moved since, what would merge wasn't checked: it waits for the lead to check it again.
   if (mine && x.sha && v?.head && !v.head.toLowerCase().startsWith(x.sha)) {
@@ -118,8 +130,8 @@ function prRow(base, x, v, mine, me = null) {
   // And when it waits on its author ("waits on kim's changes", the reviews session's line), that is
   // what there is to say, not the approval GitHub still wants.
   if (theirs && /\bwaits? on .+?'s (?:changes|reply)\b/i.test(x.ask)) return ["waiting", { ...row, ask: x.ask, text: `#${x.pr} ${tidy(x.ask, x.pr)}` }];
-  if (v?.state === "merge" && !mine && (held(x.ask) || theirs)) return ["waiting", { ...row, ask: x.ask, text: `#${x.pr} ${tidy(x.ask, x.pr)}` }];
-  if (v?.state === "merge") return ["items", { ...row, kind: "merge", text: `Merge #${x.pr} ${what}`.trim(), advice: "", why: mine ? "" : "GitHub lets you merge it" }];
+  if (v?.state === "merge" && !mine && (held(x.ask, v.asked) || theirs)) return ["waiting", { ...row, ask: x.ask, text: `#${x.pr} ${tidy(x.ask, x.pr)}` }];
+  if (v?.state === "merge") return ["items", { ...row, kind: "merge", text: `Merge #${x.pr} ${what}`.trim(), advice: "", why: mine ? "" : [`GitHub lets you merge it${v.asked?.length && !v.approved?.length ? " without waiting for the review" : ""}`, above].filter(Boolean).join("; ") }];
   // "Approve #N": your own approval is one it still needs, so it is yours to do until you gave it.
   if (mine && v?.state === "blocked" && me && /^approve\b/i.test(x.ask) && v.author !== me && !v.approved?.includes(me)) return ["items", { ...row, kind: "do", text: `Approve #${x.pr} ${what}`.trim(), advice: "", why: v.why }];
   const label = `#${x.pr}${what ? ` ${what}` : ""}`;
@@ -133,12 +145,16 @@ function prRow(base, x, v, mine, me = null) {
 // review", "waiting for approval", "waits on code owners". "Waits on Madhur's audit of how useful
 // approval actions are" waits on an audit.
 const REVIEW_WAIT = /^(?:(?:a|an|the|their|its|required)\s+)?(?:[\w@./-]+(?:'s)?\s+){0,3}(?:review|reviews|reviewer|reviewers|approval|approvals|approve|stamp|code\s*owners?|owners?|team)\b/i;
-export const held = (ask = "") => {
+// Leads also write only who: "waits on Kim, Robin or the web team". That is a review wait when each one
+// is someone whose review GitHub says was asked for (`asked`: logins and team names).
+const plainName = (t) => t.toLowerCase().replace(/^(?:the|an?)\s+/, "").replace(/\s+teams?$/, "").replace(/[^a-z0-9]/g, "");
+const waitsForReview = (what, asked = []) => REVIEW_WAIT.test(what) || (asked.length > 0 && what.split(/,|\bor\b|\band\b|\//).map((t) => plainName(t.trim())).filter(Boolean).every((t) => t.length > 1 && asked.some((a) => plainName(a).startsWith(t))));
+const PUT_OFF = /\b(punt|punted|park|parked)\b|\b(don'?t|do not|not to|never)\s+merge\b|\bbeing (?:re)?(?:checked|fixed|built|rebased)\b|\b(?:rebasing|rechecking)\b/i;
+export const held = (ask = "", asked = []) => {
   const s = ask.replace(/\s*\[[^\]]+\]\s*$/, "");
-  if (/\b(hold|holds|held|holding|until|after|punt|punted|park|parked)\b/i.test(s)) return true;
-  if (/\b(don'?t|do not|not to|never)\s+merge\b/i.test(s)) return true;
+  if (/\b(hold|holds|held|holding|until|after)\b/i.test(s) || PUT_OFF.test(s)) return true;
   const waits = [...s.matchAll(/\bwait(?:s|ing)?\s+(?:for|on)\s+(.+?)(?=[;,—–(]|\s+(?:and|then)\s|$)/gi)].map((m) => m[1].trim());
-  return waits.some((w) => !REVIEW_WAIT.test(w));
+  return waits.some((w) => !waitsForReview(w, asked));
 };
 // ---------- reviews to chase ----------
 // The Waiting on others PRs blocked on someone's review, taken out of `waiting` and ranked:
@@ -151,10 +167,10 @@ export const held = (ask = "") => {
 const MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
 const REVIEW = /review|approv|code ?owner/i;
 const askOf = (w) => (w.ask ?? w.text ?? "").replace(/\s*\[[^\]]+\]\s*$/, "");
-function otherHold(ask) {
-  if (/\b(hold|holds|held|holding|until)\b/i.test(ask)) return true;
+function otherHold(ask, asked) {
+  if (/\b(hold|holds|held|holding|until)\b/i.test(ask) || PUT_OFF.test(ask)) return true;
   const waits = [...ask.matchAll(/\bwait(?:s|ing)?\s+(?:for|on)\s+(.+?)(?=[;,—–]|\s+(?:and|then)\s|$)/gi)].map((m) => m[1]);
-  return waits.some((w) => !REVIEW.test(w));
+  return waits.some((w) => !REVIEW.test(w) && !waitsForReview(w, asked));
 }
 function whoReviews(w) {
   const fromWhy = [...new Set([...(w.why ?? "").matchAll(/needs (?:\d+ more )?([\w -]+?) review/gi)].map((m) => m[1].trim()))];
@@ -162,7 +178,7 @@ function whoReviews(w) {
   const ask = askOf(w);
   const m = /(?:approval|review)s?\s+(?:from|by)\s+(?:an?\s+|the\s+)?([^,;—–()]+?)(?:\s+reviewer)?(?=[,;—–()]|$)/i.exec(ask)
     ?? /(?:the\s+)?([\w -]+?)(?:'s| team's)\s+(?:approval|review)/i.exec(ask);
-  return m ? m[1].trim() : "";
+  return m ? m[1].trim() : (w.asked ?? []).join(", ");
 }
 function waitedSince(ask, year) {
   const m = /\b(\d{1,2})\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/i.exec(ask);
@@ -173,7 +189,7 @@ export function chase({ waiting = [], items = [], working = [] }, now = new Date
   const picked = [], rest = [];
   for (const w of waiting) {
     const ask = askOf(w);
-    if (w.pr && w.run !== "promotion" && REVIEW.test(`${ask} ${w.why ?? ""}`) && !otherHold(ask)) picked.push(w);
+    if (w.pr && w.run !== "promotion" && (REVIEW.test(`${ask} ${w.why ?? ""}`) || /\bwaits?\s+(?:on|for)\b/i.test(ask)) && !otherHold(ask, w.asked)) picked.push(w);
     else rest.push(w);
   }
   const tier = (w) => {

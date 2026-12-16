@@ -82,6 +82,10 @@ After anything that changes GitHub (a merge, a review request), run `touch ~/.lo
 
 Then reply in one or two lines: what you sent where. Nothing else.
 
+### "What is waiting?"
+
+When the human asks what a run is waiting on, or what is blocked, run `can-merge <N>` (in the run's repo) on each PR before you answer. `merge` means the human can merge it now, even when a review was asked for and isn't in: list it first, as theirs to merge or leave for the reviewer, never as blocked or "waiting on reviews". For a stack, check the bottom PR; the ones above follow it. Use the same words for a pad item that says "GitHub lets you merge it without waiting for the review": it is their choice, so don't call it not ready.
+
 ## Start work
 
 Every request for work goes to one of six places. Decide by the outcome the human wants, not by which run's topic sounds closest.

@@ -119,3 +119,42 @@ test("approving a promotion after answering its question isn't the question aske
   assert.deepEqual([q.items, q.sent, q.marks], [[x], [], {}]);
   assert.equal(answered([x], { "pr:921": { answer: "done", at, text: x.text } }).sent.length, 1);
 });
+
+// A lead names the reviewers, not the word "review". GitHub says whose review was asked for.
+const stackPad = (line, states, o = {}) => {
+  const run = { run: "parity", mtime: Date.now() / 1000, text: `## Waiting on others\n- ${line}\n` };
+  const v = (state) => ({ state, author: "me", approved: [], asked: ["kimlee8", "robin-x", "ui", "ticketing"], why: state === "blocked" ? "stacked on #1" : "" });
+  const got = collect({ runs: [{ run: "parity" }], review: reviewByRun([run]), me: "me", verdicts: Object.fromEntries(Object.entries(states).map(([n, s]) => [`parity#${n}`, v(s)])), ...o });
+  return { ...got, ...chase(got) };
+};
+const STACK = "#931 (evals for replies), then #932 (the tools), then #933 (the skill) wait on Kim or Robin; #932 also waits on Ticketing; all requested [S3]";
+test("a stack waiting on named reviewers is offered when GitHub lets you merge its bottom PR", () => {
+  const got = stackPad(STACK, { 931: "merge", 932: "blocked", 933: "blocked" });
+  assert.deepEqual(got.items.map((x) => [x.kind, x.text, x.why]), [["merge", "Merge #931 (evals for replies)", "GitHub lets you merge it without waiting for the review; then #932, #933 above it"]]);
+  // Ticketing was asked on #932 only: that clause says nothing about #931.
+  const only = { verdicts: { "parity#931": { state: "merge", author: "me", approved: [], asked: ["kimlee8", "robin-x"] } } };
+  const teams = { verdicts: { "parity#931": { ...only.verdicts["parity#931"], asked: ["ui", "ticketing"] } } };
+  assert.equal(stackPad(STACK, {}, only).items[0]?.pr, "931");
+  const named = stackPad("#931 waits on the UI and Ticketing teams' review (invitations); #932 above it waits on Kim [G2]", {}, teams).items;
+  assert.equal(named[0]?.text, "Merge #931 (invitations)");
+  assert.equal(stackPad("#931 waits on the UI and Ticketing teams' review (invitations); #932 above it waits on Kim [G2]", { 931: "merge" }).items.length, 1);
+});
+test("when the bottom of a stack merges, the line moves to the next PR instead of vanishing", () => {
+  const got = stackPad(STACK, { 931: "merged", 932: "merge", 933: "blocked" });
+  assert.equal(got.items[0].text, "Merge #932 (the tools)");
+  assert.match(got.items[0].why, /then #933 above it/);
+  assert.deepEqual(stackPad(STACK, { 931: "merged", 932: "merged", 933: "merged" }).waiting, []);
+});
+test("a stack GitHub won't let you merge is a review to chase", () => {
+  const got = stackPad(STACK, { 931: "blocked" });
+  assert.deepEqual([got.items.length, got.waiting.length, got.chase.map((x) => x.pr)], [0, 0, ["931"]]);
+});
+test("a wait on a person who isn't a reviewer, a punt and a PR still being checked are not offered or chased", () => {
+  for (const line of ["#931 waits on Sean confirming the calendar [G7]", "#931 (approvals) — punted by you; waits on review; do not merge even though it's approved [U3]", "#931 is being rechecked; waits on Kim [S1]"]) {
+    const got = stackPad(line, { 931: "merge" });
+    assert.deepEqual([got.items.length, got.chase.length, got.waiting.length], [0, 0, 1], line);
+  }
+});
+test("a line about a deploy stays when the PR it mentions has merged", () => {
+  assert.equal(stackPad("gateway with #931 live in prod — promote session [P1]", { 931: "merged" }).waiting.length, 1);
+});

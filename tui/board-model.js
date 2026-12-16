@@ -109,6 +109,16 @@ function subjectPr(text) {
   return m && !/\b(hold|holds|held|until|after)\b/i.test(text.slice(0, m.index)) ? m[1] : null;
 }
 
+// Every PR a waiting line lists, in merge order, when it starts with one: "#12 (evals), then #13
+// (tools) wait on …; #14 above it …". A line that starts with words is about those words, so its
+// PR is only the one it mentions.
+function listedPrs(text) {
+  const first = subjectPr(text);
+  if (!first || !/^#\d{3,}\b/.test(text)) return first ? [first] : [];
+  const more = [...text.matchAll(/(?:\bthen|\band|[,;])\s+#(\d{3,})\b/g)].filter((m) => !/\b(hold|holds|held|until|after)\b/i.test(text.slice(0, m.index))).map((m) => m[1]);
+  return [...new Set([first, ...more])];
+}
+
 // PRs waiting on someone else's required review, per run: { unit, ask, pr, url }. Not the
 // human's to-do, so they never count as "for you" and never alert.
 export function reviewByRun(runs) {
@@ -123,6 +133,8 @@ export function reviewByRun(runs) {
         unit: (/\[([^\]]+)\]\s*$/.exec(text) ?? [])[1] ?? "",
         ask: text.replace(/\s*\[[^\]]+\]\s*$/, ""),
         pr: subjectPr(text),
+        prs: listedPrs(text),
+        about: /^#\d{3,}\b/.test(text), // the line is about its PRs, so it is done when they merge
         url,
       };
     });

@@ -3,7 +3,7 @@
 // minutes; a PR's own state is cached for 45 seconds. Every call is gh, as you.
 
 import { exec } from "./host.js";
-import { branchRules, parseCodeowners, verdict, promotionRows } from "../merge-model.js";
+import { branchRules, parseCodeowners, verdict, promotionRows, askedOf } from "../merge-model.js";
 
 const REPO_TTL = 10 * 60_000, PR_TTL = 20_000;
 const cache = new Map(); // key -> { at, value, pending }
@@ -61,7 +61,7 @@ const team = (info, key) => cached(`team:${key}`, REPO_TTL, async () => {
   return { name: t.slug, logins: members.map((m) => m.login) };
 });
 
-const FIELDS = "state,isDraft,mergeable,files,reviews,statusCheckRollup,author,baseRefName,headRefOid";
+const FIELDS = "state,isDraft,mergeable,files,reviews,statusCheckRollup,author,baseRefName,headRefOid,reviewRequests,title";
 
 // The verdict on PR `n` of `repo` ("owner/name"): { state, why } from merge-model's verdict(),
 // or null when GitHub can't be asked (offline, no gh auth): the board then keeps what the run
@@ -72,19 +72,20 @@ export async function mergeVerdict(repo, n) {
     const info = await repoInfo(repo);
     if (!info) return null;
     const pr = await gh(["pr", "view", String(n), "-R", repo, "--json", FIELDS]);
+    const asked = askedOf(pr);
     // A stacked PR (based on another PR's branch, not the default branch) merges with its
     // stack, never on its own: say what it sits on.
     if (pr.state === "OPEN" && pr.baseRefName && pr.baseRefName !== info.defaultBranch) {
       const below = await gh(["pr", "list", "-R", repo, "--head", pr.baseRefName, "--state", "open", "--json", "number"]).catch(() => []);
       const on = below?.[0]?.number ? `#${below[0].number}` : pr.baseRefName;
-      return { state: "blocked", why: `stacked on ${on}`, detail: `based on ${pr.baseRefName}: merge it with its stack` };
+      return { state: "blocked", why: `stacked on ${on}`, detail: `based on ${pr.baseRefName}: merge it with its stack`, author: pr.author?.login ?? "", head: pr.headRefOid ?? null, asked };
     }
     const rules = branchRules(info.rulesets, pr.baseRefName, info.defaultBranch);
     // Load the teams the rules name before judging, so members() can answer synchronously.
     const keys = [...rules.reviewers.map((r) => r.team).filter((t) => t != null)];
     if (rules.codeOwners.length && info.owners) keys.push(...info.owners.flatMap((o) => o.owners.filter((x) => x.includes("/"))));
     const teams = Object.fromEntries(await Promise.all([...new Set(keys)].map(async (k) => [k, await team(info, k)])));
-    return verdict(pr, rules, (k) => teams[k] ?? null, info.owners);
+    return { ...verdict(pr, rules, (k) => teams[k] ?? null, info.owners), asked, title: pr.title ?? "" };
   });
 }
 
