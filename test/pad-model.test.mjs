@@ -364,3 +364,24 @@ test("the pad block has no numbered list, which markdown would renumber", () => 
     assert.match(text, /^- \*\*16\*\* 2 answers to what you asked — r · nothing to decide; say "read" to clear them$/m);
   }
 });
+
+test("an open PR nothing on the pad mentions is listed; a punted run's PRs, shown ones and merged ones are not", async () => {
+  const { untracked } = await import("../tui/pad-model.js");
+  const app = "acme/app", infra = "acme/infra", url = (r, n) => `https://github.com/${r}/pull/${n}`;
+  const prs = [[infra, "938"], [app, "901"], [app, "902"], [app, "903"], [app, "904"], [app, "905"], [infra, "902"]].map(([repo, pr]) => ({ repo, pr, title: `T${pr}`, created: pr === "938" ? "2026-12-17T00:00:00Z" : "2026-11-01T00:00:00Z" }));
+  const got = untracked({
+    prs, usual: app,
+    shown: [{ url: url(app, "901") }, { links: { "#903": url(app, "903") } }],
+    punted: ["- Redirects — #902 is done"],
+    open: [{ run: "2026-12-01-export", text: "| U1 | parked | #904 |" }],
+    verdicts: { [`${infra}#938`]: { state: "blocked", why: "needs 1 approval", asked: [] }, [`${app}#905`]: { state: "merged", why: "merged" } },
+  });
+  assert.deepEqual(got.map((x) => [x.url, x.run, x.why]), [
+    [url(infra, "938"), "no run", "needs 1 approval · nobody asked to review"],
+    [url(app, "904"), "export", ""],
+    [url(infra, "902"), "no run", ""],   // the punted run's #902 is the app's, not this one
+  ]);
+  const block = padBlock({ items: [], untracked: got }, null, Date.parse("2026-12-18T00:00:00Z")).text;
+  assert.match(block, /nothing here tracks:\n- \[#938\]\(.*\) T938 · needs 1 approval · nobody asked to review · no run\n\nAlso/);
+  assert.match(block, /0 reviews to chase, 2 older open PRs nothing tracks\./);
+});

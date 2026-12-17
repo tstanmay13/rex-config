@@ -33,6 +33,7 @@ What keeps the pad right:
 - **GitHub decides what you can merge**, not the agent: rules you can bypass, required reviews, checks and conflicts.
 - **A merge is tied to the commit that was verified.** If the PR changes afterwards, the pad stops offering it.
 - **A number stays with its item** while it is listed, even if the lead rewords it.
+- **Every open PR of yours is accounted for.** One that nothing on the pad mentions is listed with what it needs, even if no run opened it. PRs of a paused run stay hidden with it.
 - **An answer covers only the question it was given to.** A new question under the same tag comes back as open.
 
 The weak spot: a lead still has to keep its `state.md` current. orchestrate has it run a format check after every edit, and `sweep` finds leads that have stalled.
@@ -59,8 +60,10 @@ claude plugin install orchestrate@tstanmay13-skills
 Then set the repository new runs start in, in `~/.config/rex-config/settings.json`:
 
 ```json
-{ "repo": "/path/to/your/repo" }
+{ "repo": "/path/to/your/repo", "org": "your-github-org" }
 ```
+
+`org` is the GitHub org whose PRs of yours the pad lists and counts. Without it, the pad uses the org most open runs are in.
 
 Build home once with the folder daily should start in. After that, **Cmd-Shift-H** goes there:
 

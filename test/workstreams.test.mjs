@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readArgs, defaultRepo, orchestratePrompt, standingStep } from "../tui/lib/workstreams.js";
+import { readArgs, defaultRepo, settingsOrg, orchestratePrompt, standingStep } from "../tui/lib/workstreams.js";
 import { collect, chase, group, answered } from "../tui/pad-model.js";
 import { forYouByRun, reviewByRun } from "../tui/board-model.js";
 
@@ -9,6 +9,12 @@ test("the default repository comes from WS_REPO, then settings.json, else there 
   assert.equal(defaultRepo({}, '{"repo":"/b"}'), "/b");
   assert.equal(defaultRepo({}, ""), null);
   assert.equal(defaultRepo({}, "{not json"), null);
+});
+
+test("the org whose PRs the pad lists comes from settings.json, else there is none", () => {
+  assert.equal(settingsOrg('{"repo":"/b","org":"acme"}'), "acme");
+  assert.equal(settingsOrg('{"repo":"/b"}'), null);
+  assert.equal(settingsOrg("{not json"), null);
 });
 
 test("readArgs keeps words apart from options and their values", () => {

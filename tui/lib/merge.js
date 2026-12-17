@@ -94,6 +94,12 @@ export async function mergeVerdict(repo, n) {
 // Your GitHub login, for the promotions you started.
 export const me = () => cached("me", REPO_TTL, async () => (await gh(["api", "user"])).login);
 
+// Every PR you have open in a GitHub org, newest first: [{ repo, pr, title, created }], or null
+// when GitHub has never answered. One search, cached for a minute.
+export const myOpenPrs = (owner) => cached(`mine:${owner}`, 60_000, async () =>
+  (await gh(["api", "-X", "GET", "search/issues", "-f", `q=author:@me org:${owner} is:pr is:open`, "-f", "per_page=100", "-f", "sort=created"])).items
+    .map((x) => ({ repo: x.repository_url.split("/").slice(-2).join("/"), pr: String(x.number), title: x.title, created: x.created_at })));
+
 // The repo's open promotions that you started (see promotionRows), cached for a minute; []
 // when GitHub can't be asked.
 export async function promotions(repo) {

@@ -211,6 +211,27 @@ export function chase({ waiting = [], items = [], working = [] }, now = new Date
   return { chase: ranked, waiting: rest };
 }
 
+// Your open PRs that nothing on the pad mentions, whoever opened them: a PR no run's state.md
+// names would otherwise never be seen. Those a punted run names stay hidden with that run.
+// prs: myOpenPrs(). shown: every row on the pad, with its links. punted: the punted runs' texts.
+// open: [{ run, text }]; a run that names the PR is shown as its run. usual: the repo a bare "#N"
+// means. verdicts: { "<repo>#<n>": mergeVerdict() }.
+export function untracked({ prs = [], shown = [], punted = [], open = [], usual = null, verdicts = {} }) {
+  const urls = new Set(shown.flatMap((x) => [x.url, ...Object.values(x.links ?? {})]).filter(Boolean));
+  const names = (text, { repo, pr }) => {
+    const name = repo.split("/")[1].replace(/\./g, "\\.");
+    return new RegExp(`(?:/${name}/pull/|(?<![\\w.-])${name}#)${pr}\\b`).test(text) || (repo === usual && new RegExp(`(?<![\\w/.-])#${pr}\\b`).test(text));
+  };
+  return prs.filter((p) => !urls.has(`https://github.com/${p.repo}/pull/${p.pr}`) && !punted.some((t) => names(t, p))).flatMap((p) => {
+    const v = verdicts[`${p.repo}#${p.pr}`];
+    if (v?.state === "merged" || v?.state === "closed") return []; // GitHub's search lags a little
+    const run = open.find((r) => names(r.text, p))?.run;
+    const url = `https://github.com/${p.repo}/pull/${p.pr}`;
+    const nobody = /needs/.test(v?.why ?? "") && !v.asked?.length ? "nobody asked to review" : "";
+    return [{ key: `untracked:${p.repo}#${p.pr}`, pr: p.pr, created: p.created, url, run: run ? short(run) : "no run", text: `#${p.pr} ${p.title}`, why: [v?.why, nobody].filter(Boolean).join(" · "), links: { [`#${p.pr}`]: url } }];
+  });
+}
+
 const tidy = (ask = "", pr) => ask.replace(new RegExp(`^.*?#${pr}\\s*(?:[—–-]\\s*)?`), "").replace(/\s*\[[^\]]+\]\s*$/, "").trim();
 const tidyMerge = (text, pr) => `Merge #${pr} ${tidy(text, pr)}`.trim();
 
@@ -303,7 +324,7 @@ export const puntedLine = (punted = []) => punted.length
   ? `Hidden, run punted: ${punted.map((p) => `${p.run} (${p.items} for you)`).join(", ")}` : "";
 
 // The pad as markdown, for pad.md (daily and you read the same thing).
-export function markdown({ items, chase = [], waiting, sent = [], working = [], punted = [] }, at) {
+export function markdown({ items, chase = [], untracked = [], waiting, sent = [], working = [], punted = [] }, at) {
   const out = [items.length ? `**Waiting on you** · ${at}` : `**Nothing needs you right now** · ${at}`, ""];
   for (const x of items) {
     const tail = [x.run, x.why, x.advice].filter(Boolean).join(" · ");
@@ -312,6 +333,10 @@ export function markdown({ items, chase = [], waiting, sent = [], working = [], 
   if (chase.length) {
     out.push("", "Reviews to chase");
     for (const w of chase) out.push(linked(`- ${w.text} · ${w.run}`, w.links, md));
+  }
+  if (untracked.length) {
+    out.push("", "Your open PRs nothing here tracks");
+    for (const w of untracked) out.push(linked(`- ${[w.text, w.why, w.run].filter(Boolean).join(" · ")}`, w.links, md));
   }
   if (sent.length || working.length) {
     out.push("", "Working on what you asked");
@@ -330,7 +355,8 @@ export function markdown({ items, chase = [], waiting, sent = [], working = [], 
 // the pad shows and daily never writes it from memory. Every item on one line with its links;
 // "(new)" on items not in `prevKeys` (the keys the last block showed; null: mark nothing);
 // the other lists only as counts. Returns { text, keys }.
-export function padBlock({ items = [], chase = [], waiting = [], working = [], sent = [], punted = [] }, prevKeys = null) {
+const RECENT_PR_MS = 7 * 86400_000;
+export function padBlock({ items = [], chase = [], untracked = [], waiting = [], working = [], sent = [], punted = [] }, prevKeys = null, now = Date.now()) {
   const prev = prevKeys && new Set(prevKeys);
   const out = ["**Pad**", ""];
   if (!items.length) out.push("Nothing needs you.");
@@ -340,11 +366,19 @@ export function padBlock({ items = [], chase = [], waiting = [], working = [], s
     const text = x.text.replace(/\s*\[[^\]]+\]\s*$/, ""); // the [tag] is for agents
     out.push(linked(`- **${x.n}** ${x.kind === "answer" ? `Answer: ${text}` : text}${tail ? ` — ${tail}` : ""}${isNew && !x.parts?.some((y) => !y.reply) ? " (new)" : ""}`, x.links, md), ...partLines(x, (y) => prev && !known(y, prev)));
   }
+  // A recent PR nothing tracks is named here, since daily's reply is where it gets read; older
+  // ones are only counted.
+  const recent = untracked.filter((x) => now - Date.parse(x.created) < RECENT_PR_MS), older = untracked.length - recent.length;
+  if (recent.length) {
+    out.push("", "Your open PRs nothing here tracks:");
+    for (const x of recent) out.push(linked(`- ${[x.text, x.why, x.run].filter(Boolean).join(" · ")}`, x.links, md));
+  }
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   const also = [
     plural(working.length + sent.length, "in progress", "in progress"),
     plural(waiting.length, "waiting on others", "waiting on others"),
     plural(chase.length, "review to chase", "reviews to chase"),
+    ...(older ? [plural(older, "older open PR nothing tracks", "older open PRs nothing tracks")] : []),
   ];
   out.push("", `Also on the pad: ${also.join(", ")}.`);
   if (punted.length) out.push(`${puntedLine(punted)}.`);

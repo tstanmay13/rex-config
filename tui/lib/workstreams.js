@@ -17,6 +17,12 @@ export function defaultRepo(env = {}, text = "") {
   try { return JSON.parse(text).repo || null; } catch { return null; }
 }
 
+// The GitHub org whose PRs of yours the pad counts and lists: "org" in settings.json, else null
+// (the pad then uses the org most open runs are in).
+export function settingsOrg(text = "") {
+  try { return JSON.parse(text).org || null; } catch { return null; }
+}
+
 // What a lead's Claude is started with. A mini run is the same skill with "mini" in front of the goal.
 export function orchestratePrompt(task, mini = false) {
   if (task.startsWith("/orchestrate")) return task;

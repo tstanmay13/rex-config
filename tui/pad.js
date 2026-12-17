@@ -15,13 +15,14 @@ import { rexSession } from "./lib/leads.js";
 import { paneProcess, isClaude } from "./lib/panes.js";
 import { tables, section, decisions, reportsIn } from "./lib/state.js";
 import { loadPunted } from "./lib/punted.js";
-import { mergeVerdict, promotions, forget, me, reportErrors } from "./lib/merge.js";
+import { mergeVerdict, myOpenPrs, promotions, forget, me, reportErrors } from "./lib/merge.js";
 import { watch } from "node:fs";
 import { ROOTS } from "./runs.js";
 import { stateHome, exec } from "./lib/host.js";
-import { collect, number, fresh, markdown, links, linked, answered, chase, clip, puntedLine, group, seenKeys, HOLD_MS } from "./pad-model.js";
+import { collect, number, fresh, markdown, links, linked, answered, chase, untracked, clip, puntedLine, group, seenKeys, HOLD_MS } from "./pad-model.js";
 import { homedir } from "node:os";
 
+import { settingsOrg } from "./lib/workstreams.js";
 import { prStats } from "./lib/prstats.js";
 import { repoOfPr, reposNamed } from "./lib/prrepo.js";
 import { listAgents } from "./agents.js";
@@ -95,7 +96,7 @@ if (process.argv[2] === "--answer") {
 if (process.argv[2] === "--selected") {
   const pad = readJson("pad.json", { items: [] });
   const sel = readJson("pad-selected.json", {});
-  const it = [...pad.items, ...(pad.chase ?? []), ...(pad.waiting ?? [])].find((x) => x.key === sel.key);
+  const it = [...pad.items, ...(pad.chase ?? []), ...(pad.untracked ?? []), ...(pad.waiting ?? [])].find((x) => x.key === sel.key);
   console.log(it?.session_id ?? "");
   process.exit(0);
 }
@@ -161,6 +162,7 @@ const asking = (p) => { outstanding++; return p.finally(() => { outstanding--; }
 const settling = () => Date.now() - startedAt < STARTUP_MS && outstanding > 0;
 // verdicts: "<run>#<pr>" -> mergeVerdict(), since two repos can have a PR with the same number.
 const verdicts = {}, promosByRepo = {};
+let mine = []; // your open PRs, from GitHub
 // The repo each run's bare "#N" is in, looked up in the background (lib/prrepo.js); a lookup
 // that lands redraws the pad. Until then the run's own repo is used.
 const prRepos = {}, prPending = new Set();
@@ -211,7 +213,8 @@ async function look() {
   for (const r of Object.values(found).filter(Boolean)) counts[r] = (counts[r] ?? 0) + 1;
   const usual = Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
   const owner = usual?.split("/")[0];
-  statsSoon(owner);
+  const org = readOrg() ?? owner; // whose PRs of yours are counted and listed
+  statsSoon(org);
   // Every repo any open run names: where a bare "#N" may be.
   const named = Object.fromEntries(open.map((r) => [r.run, reposNamed(r.text, owner)]));
   const everyRepo = [...new Set([...Object.values(found), ...Object.values(named).flat(), ...Object.values(remotes), usual].filter(Boolean))];
@@ -274,6 +277,24 @@ async function look() {
     if (x.pr && !x.url && (prRepo_[x.pr] ?? repo)) x.url = `https://github.com/${prRepo_[x.pr] ?? repo}/pull/${x.pr}`;
     x.links = links(x, { repo, tickets, prRepo: prRepo_ });
   }
+  // Your open PRs that none of those rows mention. The list and each verdict come in the
+  // background and redraw the pad when they change.
+  if (org) myOpenPrs(org).then((l) => {
+    if (!l || JSON.stringify(l) === JSON.stringify(mine)) return;
+    mine = l;
+    soon();
+  }).catch(() => {});
+  const isPunted = (r) => r.text && punted.has(r.run) && !/^\*\*Closed:\*\*/m.test(r.text);
+  got.untracked = untracked({ prs: mine, shown: [...got.items, ...got.chase, ...got.waiting, ...got.working], punted: all.filter(isPunted).map((r) => r.text), open, usual, verdicts });
+  for (const x of got.untracked) {
+    const repo = x.key.slice("untracked:".length).split("#")[0], k = `${repo}#${x.pr}`;
+    mergeVerdict(repo, x.pr).then((v) => {
+      const was = verdicts[k];
+      if (!v) return;
+      verdicts[k] = v;
+      if (was?.state !== v.state || was?.why !== v.why) soon();
+    }).catch(() => {});
+  }
   // Punted runs stay off the pad, but say so while they still list something for you.
   got.punted = all.filter((r) => r.text && punted.has(r.run) && !/^\*\*Closed:\*\*/m.test(r.text) && now - r.mtime < RECENT_S)
     .map((r) => ({ run: r.run.replace(/^\d{4}-\d{2}-\d{2}-/, ""), items: section(r.text, "For you")?.length ?? 0 })).filter((r) => r.items);
@@ -284,6 +305,9 @@ async function look() {
 // is { "tickets": { "url": "https://tracker/issue/{id}", "teams": ["ABC"] } }.
 function readLinks() {
   try { return JSON.parse(readFileSync(join(homedir(), ".config/rex-config/links.json"), "utf8")).tickets ?? null; } catch { return null; }
+}
+function readOrg() {
+  try { return settingsOrg(readFileSync(join(homedir(), ".config/rex-config/settings.json"), "utf8")); } catch { return null; }
 }
 const osc8 = (k, url) => `\x1b]8;;${url}\x1b\\${k}\x1b]8;;\x1b\\`;
 
@@ -302,8 +326,8 @@ function status(items, isNew) {
 }
 
 // ---------- drawing ----------
-const ui = { items: [], chase: [], waiting: [], sent: [], working: [], punted: [], sel: 0, note: "", at: "", lineMap: {} };
-const selectable = () => [...ui.items, ...ui.chase, ...ui.waiting];
+const ui = { items: [], chase: [], waiting: [], untracked: [], sent: [], working: [], punted: [], sel: 0, note: "", at: "", lineMap: {} };
+const selectable = () => [...ui.items, ...ui.chase, ...ui.untracked, ...ui.waiting];
 // Your PR counts in the org of the repo most runs are in: refreshed every 15 minutes, in the
 // background, and kept in pad-stats.json so a restart shows the last counts at once.
 const STATS_MS = 15 * 60_000;
@@ -394,6 +418,15 @@ function render() {
       push(`${on}    ${C.dim}${w.run}${C.off}`, i);
     });
   }
+  if (ui.untracked.length) {
+    push("");
+    push(`${C.bold}${C.yellow}Your open PRs nothing here tracks${C.off}`);
+    ui.untracked.forEach((w, j) => {
+      const i = n + ui.chase.length + j, on = i === ui.sel ? C.sel : "";
+      push(`${on}${C.yellow} ? ${C.text}${linked(wrap(w.text, cols - 4)[0], w.links, osc8)}${C.off}`, i);
+      push(`${on}    ${C.dim}${wrap([w.why, w.run].filter(Boolean).join(" · "), cols - 5)[0]}${C.off}`, i);
+    });
+  }
   if (ui.sent.length || ui.working.length) {
     push("");
     push(`${C.bold}${C.blue}Working on what you asked${C.off}`);
@@ -410,7 +443,7 @@ function render() {
     push("");
     push(`${C.dim}Waiting on others${C.off}`);
     ui.waiting.forEach((w, j) => {
-      const i = n + ui.chase.length + j, on = i === ui.sel ? C.sel : "";
+      const i = n + ui.chase.length + ui.untracked.length + j, on = i === ui.sel ? C.sel : "";
       push(`${on}${C.dim} · ${linked(wrap(`${w.text} · ${w.run}`, cols - 4)[0], w.links, osc8)}${C.off}`, i);
     });
   }
@@ -455,21 +488,21 @@ async function pass() {
     // A state file from before `seen` existed: treat every saved number as just seen, so none is lost.
     const numbered = number(grouped.items, prev.numbers, prev.seen ?? Object.fromEntries(Object.keys(prev.numbers).map((k) => [k, Date.now()])));
     const items = [...numbered.items].sort((a, b) => a.n - b.n);
-    const { waiting, working, punted } = got, toChase = got.chase ?? [], numbers = numbered.numbers;
+    const { waiting, working, punted } = got, toChase = got.chase ?? [], numbers = numbered.numbers, loose = got.untracked ?? [];
     writeAtomic("pad-answered.json", JSON.stringify(marks, null, 2));
     // What was listed in the last HOLD_MS is known, so a line that drops out for a pass isn't new.
     const told = Object.fromEntries(Object.entries(prev.told ?? {}).filter(([, t]) => Date.now() - t < HOLD_MS));
     const isNew = !!prev.told && fresh(items, Object.keys(told)).length > 0;
     for (const k of seenKeys(items)) told[k] = Date.now();
     const at = hhmm();
-    const md = markdown({ items, chase: toChase, waiting, sent, working, punted }, at);
-    const json = JSON.stringify({ at: new Date().toISOString(), items, chase: toChase, sent, working, waiting, punted }, null, 2);
+    const md = markdown({ items, chase: toChase, untracked: loose, waiting, sent, working, punted }, at);
+    const json = JSON.stringify({ at: new Date().toISOString(), items, chase: toChase, untracked: loose, sent, working, waiting, punted }, null, 2);
     const changed = md.replace(/ · \d+:\d+/, "") !== (readJson("pad-state.json", {}).md ?? "");
     writeAtomic("pad.json", json);
     if (changed) { writeAtomic("pad.md", md); log("pad changed:", items.length, "for you,", waiting.length, "waiting"); }
     writeFileSync(P("pad-state.json"), JSON.stringify({ numbers, seen: numbered.seen, letters: grouped.letters, told, md: md.replace(/ · \d+:\d+/, "") }));
     const key = selectable()[ui.sel]?.key;
-    Object.assign(ui, { items, chase: toChase, waiting, sent, working, punted, at });
+    Object.assign(ui, { items, chase: toChase, untracked: loose, waiting, sent, working, punted, at });
     const i = selectable().findIndex((x) => x.key === key);
     ui.sel = i >= 0 ? i : Math.min(ui.sel, Math.max(0, selectable().length - 1));
     status(items, isNew);
@@ -500,7 +533,7 @@ function copyDetail(x) {
 }
 function wholePad() {
   const rows = [{ heading: ui.items.length ? "Waiting on you" : "Nothing needs you right now" }, ...ui.items];
-  for (const [h, l] of [["Reviews to chase", ui.chase], ["Working on what you asked", ui.working], ["Waiting on others", ui.waiting]]) {
+  for (const [h, l] of [["Reviews to chase", ui.chase], ["Your open PRs nothing here tracks", ui.untracked], ["Working on what you asked", ui.working], ["Waiting on others", ui.waiting]]) {
     if (l.length) rows.push({ heading: h }, ...l);
   }
   return rows;
