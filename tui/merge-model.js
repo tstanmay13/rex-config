@@ -77,6 +77,16 @@ export function approvers(reviews = [], author = "") {
 export const askedOf = (pr) => [...new Set([...(pr.reviewRequests ?? []).map((r) => r.login ?? r.slug?.split("/").pop() ?? r.name),
   ...(pr.reviews ?? []).map((r) => r.author?.login)].filter((n) => n && n !== pr.author?.login))];
 
+// Ask for a PR until GitHub knows whether it conflicts: asking is what makes it work that out, and
+// the answer takes a few seconds. Still unknown after `tries`: a conflict seen on this same head
+// (`last`: { head, mergeable }) stands, since only a push to the PR normally clears one.
+export async function settled(ask, { last = null, tries = 4, wait = () => new Promise((r) => setTimeout(r, 2000)) } = {}) {
+  let pr = await ask();
+  for (let i = 1; i < tries && pr.state === "OPEN" && pr.mergeable === "UNKNOWN"; i++) { await wait(); pr = await ask(); }
+  if (pr.state === "OPEN" && pr.mergeable === "UNKNOWN" && last?.mergeable === "CONFLICTING" && last.head === pr.headRefOid) return { ...pr, mergeable: "CONFLICTING" };
+  return pr;
+}
+
 const FAILED = new Set(["FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"]);
 const checkName = (c) => c.name ?? c.context ?? "";
 // "pass" | "fail" | "pending", from one statusCheckRollup entry.
@@ -136,6 +146,9 @@ export function verdict(pr, rules, members = () => null, owners = null) {
   if (block.length) return { state: "blocked", author, head, approved: ok, why: [...new Set(block)].join(" · "), detail: [...new Set(detail)].join("; ") };
   const seen = new Set(rollup.map(checkName));
   const pending = rollup.some((c) => checkState(c) === "pending") || rules.checks.some((c) => !seen.has(c.context));
+  // GitHub works out conflicts only when asked, and forgets the answer each time the base branch
+  // moves. Anything but a plain MERGEABLE is "not known yet", never a yes.
+  if (!pending && pr.mergeable !== "MERGEABLE") return { state: "checks", author, head, why: "GitHub is still checking for conflicts", detail: "GitHub hasn't said yet whether it conflicts; ask again in a few seconds" };
   return pending ? { state: "checks", author, head, why: "checks running", detail: "you can merge once the checks finish" } : { state: "merge", author, head, approved: ok, why: "you can merge", detail: "no rule you can't bypass applies" };
 }
 

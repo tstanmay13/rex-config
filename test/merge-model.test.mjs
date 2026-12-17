@@ -128,3 +128,17 @@ test("verdict: cancelled checks only block when required; a later pass wins", ()
   assert.equal(verdict(pr([c("gate", "CANCELLED", "2026-01-01T00:00:00Z")]), rules).why, "1 check failing");
   assert.equal(verdict(pr([c("lint", "FAILURE", "2026-01-01T00:00:00Z"), c("lint", "SUCCESS", "2026-01-01T01:00:00Z"), c("gate", "SUCCESS", "2026-01-01T00:00:00Z")]), rules).state, "merge");
 });
+
+test("a PR GitHub hasn't checked for conflicts yet is never offered to merge", () => {
+  const v = verdict(pr(["a"], { mergeable: "UNKNOWN" }), { approvals: [], reviewers: [], codeOwners: [], checks: [] }, members);
+  assert.deepEqual([v.state, v.why], ["checks", "GitHub is still checking for conflicts"]);
+});
+test("settled asks again while conflicts are unknown, and keeps a conflict seen on the same head", async () => {
+  const { settled } = await import("../tui/merge-model.js");
+  const asks = (...answers) => { let i = 0; return async () => ({ state: "OPEN", headRefOid: "h1", mergeable: answers[Math.min(i++, answers.length - 1)] }); };
+  const wait = async () => {};
+  assert.equal((await settled(asks("UNKNOWN", "UNKNOWN", "CONFLICTING"), { wait })).mergeable, "CONFLICTING");
+  assert.equal((await settled(asks("UNKNOWN"), { wait })).mergeable, "UNKNOWN");
+  assert.equal((await settled(asks("UNKNOWN"), { wait, last: { head: "h1", mergeable: "CONFLICTING" } })).mergeable, "CONFLICTING");
+  assert.equal((await settled(asks("UNKNOWN"), { wait, last: { head: "h0", mergeable: "CONFLICTING" } })).mergeable, "UNKNOWN");
+});

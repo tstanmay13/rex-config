@@ -3,7 +3,7 @@
 // minutes; a PR's own state is cached for 45 seconds. Every call is gh, as you.
 
 import { exec } from "./host.js";
-import { branchRules, parseCodeowners, verdict, promotionRows, askedOf } from "../merge-model.js";
+import { branchRules, parseCodeowners, verdict, promotionRows, askedOf, settled } from "../merge-model.js";
 
 const REPO_TTL = 10 * 60_000, PR_TTL = 20_000;
 const cache = new Map(); // key -> { at, value, pending }
@@ -61,6 +61,7 @@ const team = (info, key) => cached(`team:${key}`, REPO_TTL, async () => {
   return { name: t.slug, logins: members.map((m) => m.login) };
 });
 
+const lastKnown = new Map(); // "repo#n" -> { head, mergeable }: what GitHub last knew about conflicts
 const FIELDS = "state,isDraft,mergeable,files,reviews,statusCheckRollup,author,baseRefName,headRefOid,reviewRequests,title";
 
 // The verdict on PR `n` of `repo` ("owner/name"): { state, why } from merge-model's verdict(),
@@ -71,7 +72,8 @@ export async function mergeVerdict(repo, n) {
   return cached(`pr:${repo}#${n}`, PR_TTL, async () => {
     const info = await repoInfo(repo);
     if (!info) return null;
-    const pr = await gh(["pr", "view", String(n), "-R", repo, "--json", FIELDS]);
+    const pr = await settled(() => gh(["pr", "view", String(n), "-R", repo, "--json", FIELDS]), { last: lastKnown.get(`${repo}#${n}`) });
+    if (pr.mergeable !== "UNKNOWN") lastKnown.set(`${repo}#${n}`, { head: pr.headRefOid, mergeable: pr.mergeable });
     const asked = askedOf(pr);
     // A stacked PR (based on another PR's branch, not the default branch) merges with its
     // stack, never on its own: say what it sits on.
