@@ -31,5 +31,5 @@ require("agents")   -- agent navigation and session select actions (palette)
 require("keys")     -- Rex defaults plus text-editing keys
 require("worktree") -- task worktree actions (palette)
 require("layout")   -- job board actions (palette)
-require("look")     -- "Apply Herdr Look": theme, font, cursor, notifications
+require("look")     -- "Apply Ghostty Look": theme, font, cursor, notifications
 require("home")     -- home: daily, the pad and scratch (Cmd-Shift-H)

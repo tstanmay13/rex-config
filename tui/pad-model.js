@@ -142,7 +142,7 @@ function prRow(base, x, v, mine, me = null) {
 
 // The line waits on something other than a review: "waits for/until/on", "after", "hold", "until".
 // A wait is for a review only when the review is what it names: "waits on the agents team's
-// review", "waiting for approval", "waits on code owners". "Waits on Madhur's audit of how useful
+// review", "waiting for approval", "waits on code owners". "Waits on Kim's audit of how useful
 // approval actions are" waits on an audit.
 const REVIEW_WAIT = /^(?:(?:a|an|the|their|its|required)\s+)?(?:[\w@./-]+(?:'s)?\s+){0,3}(?:review|reviews|reviewer|reviewers|approval|approvals|approve|stamp|code\s*owners?|owners?|team)\b/i;
 // Leads also write only who: "waits on Kim, Robin or the web team". That is a review wait when each one

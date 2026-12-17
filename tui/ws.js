@@ -17,16 +17,24 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { exec, runRoots } from "./lib/host.js";
 import { paneProcess, isClaude } from "./lib/panes.js";
-import { readArgs, orchestratePrompt, standingStep, STANDING } from "./lib/workstreams.js";
+import { readArgs, defaultRepo, orchestratePrompt, standingStep, STANDING } from "./lib/workstreams.js";
 import { listAgents } from "./agents.js";
 import { listRuns } from "./runs.js";
 import { forYouByRun, reviewByRun } from "./board-model.js";
 import { findLeads, boardRows, needsYou, rexSession } from "./lib/leads.js";
 import * as R from "./rex-moves.js";
 
-const REPO = process.env.WS_REPO || join(homedir(), "Documents/stlabs/repo");
 const [cmd, slug, ...rest] = process.argv.slice(2);
 const die = (m) => { console.error(`ws: ${m}`); process.exit(1); };
+// The repository a session starts in when no --repo is given.
+const settings = join(homedir(), ".config/rex-config/settings.json");
+const REPO = defaultRepo(process.env, existsSync(settings) ? readFileSync(settings, "utf8") : "");
+const repoFor = (opts) => {
+  const repo = opts.repo || REPO;
+  if (!repo) die('no repository: pass --repo DIR, or set a default in ~/.config/rex-config/settings.json: { "repo": "/path/to/repo" }');
+  if (!existsSync(repo)) die(`no such folder: ${repo}`);
+  return repo;
+};
 const rex = async (...a) => { const r = await exec("rex", a); if (r.code !== 0) die((r.stderr || r.stdout).trim()); return r.stdout; };
 
 // A session named after the workstream, with Claude started on `prompt` in its "lead" window.
@@ -60,7 +68,7 @@ if (cmd === "new") {
   if (!slug || !/^[a-z0-9][a-z0-9-]*$/.test(slug)) die("give a slug of lowercase letters, digits and dashes, such as pdx-2100-docs");
   if (!task) die(`say what the workstream is for: ws new ${slug} "<task>"`);
   if ((await R.sessions()).some((s) => s.label === slug)) die(`a session named ${slug} already exists`);
-  const repo = opts.repo || REPO;
+  const repo = repoFor(opts);
   await open(slug, opts.mini ? await ownWorktree(repo, slug) : repo, orchestratePrompt(task, opts.mini));
   console.log(`started ${slug}: its lead shows on the pad once it records its session.`);
 } else if (Object.hasOwn(STANDING, cmd ?? "")) {
@@ -83,8 +91,9 @@ if (cmd === "new") {
     await rex("send-key", "-s", sess.session_id, "-b", lead, "enter");
     console.log(`sent to the open ${name} session.`);
   } else {
+    const repo = repoFor(opts); // before the kill: a missing repo must not cost the open session
     if (step === "restart") await rex("session", "kill", sess.session_id);
-    await open(name, opts.repo || REPO, `${skill} ${ask}`);
+    await open(name, repo, `${skill} ${ask}`);
     console.log(`started ${name}: it shows on the pad once it records its session.`);
   }
 } else if (cmd === "close") {
@@ -108,7 +117,7 @@ if (cmd === "new") {
   if (!rows.length) console.log("no workstreams with a recorded lead");
 } else {
   console.log(`usage:
-  ws new <slug> "<task>" [--repo DIR]   start a workstream in its own Rex session (default repo ${REPO})
+  ws new <slug> "<task>" [--repo DIR]   start a workstream in its own Rex session (default repo: ${REPO ?? "none set"})
   ws new <slug> --kickoff FILE          the same, with the brief read from FILE
   ws new <slug> … --mini                a mini run: one session, in a worktree of its own
   ws promote "<ask>" [--repo DIR]       hand a promotion to the promote session, opening it if needed

@@ -20,7 +20,7 @@ const RULESETS = [
     conditions: { ref_name: { include: ["refs/heads/release/*"], exclude: [] } },
     rules: [{ type: "pull_request", parameters: { required_approving_review_count: 2 } }] },
 ];
-const TEAMS = { 7: { name: "engineering", logins: ["me", "sam", "jacob"] } };
+const TEAMS = { 7: { name: "engineering", logins: ["me", "kim", "robin"] } };
 const members = (k) => TEAMS[k] ?? null;
 const PASS = [{ name: "deploy gate", status: "COMPLETED", conclusion: "SUCCESS" }, { name: "lint", status: "COMPLETED", conclusion: "SUCCESS" }];
 const pr = (files, extra = {}) => ({ state: "OPEN", isDraft: false, mergeable: "MERGEABLE", author: { login: "me" }, reviews: [], statusCheckRollup: PASS, files: files.map((path) => ({ path })), ...extra });
@@ -54,13 +54,13 @@ test("touching a workflow needs the team's approval, and your own doesn't count"
   assert.equal(v.state, "blocked");
   assert.equal(v.why, "needs engineering review");
   assert.match(v.detail, /workflow review.*release\.yml/);
-  const ok = verdict(pr([".github/workflows/release.yml"], { reviews: [{ author: { login: "sam" }, state: "APPROVED" }] }), rules, members);
+  const ok = verdict(pr([".github/workflows/release.yml"], { reviews: [{ author: { login: "kim" }, state: "APPROVED" }] }), rules, members);
   assert.equal(ok.state, "merge");
 });
 
 test("a later change request cancels an approval", () => {
-  assert.deepEqual(approvers([{ author: { login: "sam" }, state: "APPROVED" }, { author: { login: "sam" }, state: "CHANGES_REQUESTED" }], "me"), []);
-  assert.deepEqual(approvers([{ author: { login: "sam" }, state: "APPROVED" }, { author: { login: "sam" }, state: "COMMENTED" }], "me"), ["sam"]);
+  assert.deepEqual(approvers([{ author: { login: "kim" }, state: "APPROVED" }, { author: { login: "kim" }, state: "CHANGES_REQUESTED" }], "me"), []);
+  assert.deepEqual(approvers([{ author: { login: "kim" }, state: "APPROVED" }, { author: { login: "kim" }, state: "COMMENTED" }], "me"), ["kim"]);
 });
 
 test("conflicts, drafts and failing checks block; pending or missing required checks wait", () => {
@@ -97,13 +97,13 @@ test("promotions: only promote/ branches, approved first, drafts last", () => {
   const list = [
     { number: 5, title: "promote(api): dev → prod @ v-main_1_abc", headRefName: "promote/api-to-prod-v1", isDraft: false, author: { login: "app/bot" }, reviews: [] },
     { number: 6, title: "⚠️ Merge after #3 · promote(gw): dev → prod @ v-main_2_def", headRefName: "promote/gw", isDraft: true, author: { login: "app/bot" }, reviews: [] },
-    { number: 7, title: "promote(a, b): dev → prod", headRefName: "promote/bundle-1", isDraft: false, author: { login: "app/bot" }, reviews: [rv("sam", "APPROVED")] },
-    { number: 8, title: "promote(c): dev → prod", headRefName: "promote/c", isDraft: false, author: { login: "app/bot" }, reviews: [rv("sam", "APPROVED"), rv("sam", "DISMISSED")] },
+    { number: 7, title: "promote(a, b): dev → prod", headRefName: "promote/bundle-1", isDraft: false, author: { login: "app/bot" }, reviews: [rv("kim", "APPROVED")] },
+    { number: 8, title: "promote(c): dev → prod", headRefName: "promote/c", isDraft: false, author: { login: "app/bot" }, reviews: [rv("kim", "APPROVED"), rv("kim", "DISMISSED")] },
     { number: 9, title: "fix: something", headRefName: "feature/x", isDraft: false, author: { login: "me" }, reviews: [] },
   ];
   const rows = promotionRows(list);
   assert.deepEqual(rows.map((r) => [r.pr, r.state]), [[7, "approved"], [8, "none"], [5, "none"], [6, "draft"]]);
-  assert.deepEqual(rows[0].approvedBy, ["sam"]);
+  assert.deepEqual(rows[0].approvedBy, ["kim"]);
   assert.equal(rows[0].what, "a, b");
   assert.equal(promotionTitle("promote(x): staging → prod").what, "x  staging → prod");
   assert.deepEqual(promotionTitle(list[1].title), { what: "gw", after: 3 });

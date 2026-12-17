@@ -59,7 +59,12 @@ rm -f "$HOME/Library/LaunchAgents/com.rexconfig.notifier.plist"
 cat <<EOF
 
 Done. In Rex:
-  1. Cmd-Shift-P -> "Apply Herdr Look" (theme, font, cursor, quiet notifications)
+  1. Cmd-Shift-P -> "Apply Ghostty Look" (optional: theme, font, cursor, quiet notifications)
   2. Cmd-Shift-H goes home (daily beside the pad, scratch under it).
+The pad lists what orchestrate runs need from you, so install that too (in a shell):
+  claude plugin marketplace add tstanmay13/claude-skills
+  claude plugin install orchestrate@tstanmay13-skills
+Set the repository new runs start in: ~/.config/rex-config/settings.json, { "repo": "/path/to/repo" }
+$HOME/.local/bin must be on your PATH.
 Check everything with: $REPO/verify.sh
 EOF

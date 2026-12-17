@@ -11,6 +11,12 @@ export function readArgs(args = [], { values = [], flags = [] } = {}) {
   return { words: words.join(" ").trim(), opts };
 }
 
+// The default repository: $WS_REPO, else "repo" in the text of settings.json, else null.
+export function defaultRepo(env = {}, text = "") {
+  if (env.WS_REPO) return env.WS_REPO;
+  try { return JSON.parse(text).repo || null; } catch { return null; }
+}
+
 // What a lead's Claude is started with. A mini run is the same skill with "mini" in front of the goal.
 export function orchestratePrompt(task, mini = false) {
   if (task.startsWith("/orchestrate")) return task;

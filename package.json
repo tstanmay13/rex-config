@@ -2,7 +2,7 @@
   "name": "rex-config",
   "private": true,
   "type": "module",
-  "description": "A Herdr-style agent workspace for the Rex terminal",
+  "description": "Run many coding agents in the Rex terminal from one conversation and one pad of what needs you",
   "scripts": { "test": "node --test test/*.test.mjs", "verify": "./verify.sh" },
   "engines": { "node": ">=20" }
 }

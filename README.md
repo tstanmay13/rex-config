@@ -1,109 +1,131 @@
 # rex-config
 
-This repo is a config for [Rex](https://www.superlogical.com/rex), the terminal and multiplexer built on libghostty, set up as a workspace for running many coding agents at once. It ports my [Herdr app setup](https://github.com/tstanmay13/herdr-config) to Rex. That setup has three parts:
-- task worktrees opened with one key
-- an orchestrate job board
-- notifications when an agent needs you or is ready
+Run many coding agents at once from one conversation, with a pad beside it that shows only what needs you.
 
-Rex has no plugin system or custom panels. So the parts that were Herdr UI mods are now terminal programs that run in Rex splits, plus Rex Lua actions that prompt you in the command palette.
+This is my config for [Rex](https://www.superlogical.com/rex), the terminal multiplexer built on libghostty. It works with [orchestrate](https://github.com/tstanmay13/orchestrate), the skill that runs the agents.
+
+```
+Waiting on you
+  1  Should the limit be 100 or 1,000 requests a minute? — billing-limits · I'd pick 1,000
+  2  Merge #412 (Reject requests over the limit) — billing-limits
+  3  3 things to answer — docs-search
+
+Reviews to chase
+  → #398 needs the platform team's review (asked Monday) — export-button
+
+Working on what you asked
+  ⟳ Try the export on a large account — running on dev · export-button
+
+Waiting on others
+  · #405 — checks running
+```
+
+You answer by number in the conversation: `1 yes`, `2 merge`, `3 yes to all, except b: keep it open`.
+
+## How it works
+
+1. **Each job is a run.** An orchestrate lead plans it, briefs workers and has the result verified. It keeps a `state.md` with what it needs from you.
+2. **A script builds the pad.** It reads every open run's `state.md` and asks GitHub about each PR. No model writes the pad, so no agent has to remember to update it. It redraws when a `state.md` changes.
+3. **You talk to daily.** Daily is one Claude Code session that explains new items, passes your answers to the right run and starts new runs. It ends every reply with the pad, pasted from a command.
+
+What keeps the pad right:
+
+- **GitHub decides what you can merge**, not the agent: rules you can bypass, required reviews, checks and conflicts.
+- **A merge is tied to the commit that was verified.** If the PR changes afterwards, the pad stops offering it.
+- **A number stays with its item** while it is listed, even if the lead rewords it.
+- **An answer covers only the question it was given to.** A new question under the same tag comes back as open.
+
+The weak spot: a lead still has to keep its `state.md` current. orchestrate has it run a format check after every edit, and `sweep` finds leads that have stalled.
 
 ## Install
+
+You need macOS 15 or later, Node 20 or later, Claude Code, `git`, and `gh` signed in.
 
 ```sh
 git clone https://github.com/tstanmay13/rex-config ~/rex-config
 ~/rex-config/install.sh
+
+# the skill that runs the jobs the pad shows
+claude plugin marketplace add tstanmay13/claude-skills
+claude plugin install orchestrate@tstanmay13-skills
 ```
 
-`install.sh` is safe to run again. It does five things:
-1. Installs Rex if it is missing (`brew install --cask rex-app`).
-2. Links `~/.config/rex` to `rex/`. Any existing config is moved to a backup first.
-3. Runs `rex skill setup` so Claude Code and Codex know how to drive Rex.
-4. Links the `pad` and `can-merge` commands into `~/.local/bin` and the `daily` skill into `~/.claude/skills`.
-5. Removes the old notifier's launchd agent, if it is there.
+`install.sh` is safe to run again. It:
+- installs Rex if it is missing;
+- links `~/.config/rex` to this repo's `rex/`, moving any config you have to a backup first;
+- links the commands below into `~/.local/bin`, which must be on your `PATH`;
+- links the `daily` skill into `~/.claude/skills`, and runs `rex skill setup`.
 
-Then, in Rex, open the palette with **Cmd-Shift-P** and run **Apply Ghostty Look**. It imports Ghostty's Catppuccin Mocha theme file (Rex has none built in) and sets size 14, a block cursor with the blaze shader, Option as Alt, and sounds off. Rex 1.0.1 has no settings for Ghostty's copy-on-select, padding, unfocused-split dimming or mouse hiding. If the import does nothing, use Settings > Themes > Import and pick `/Applications/Ghostty.app/Contents/Resources/ghostty/themes/Catppuccin Mocha`.
+Then set the repository new runs start in, in `~/.config/rex-config/settings.json`:
 
-To check everything, run `./verify.sh`.
+```json
+{ "repo": "/path/to/your/repo" }
+```
 
-Requirements:
-- macOS 15 or later
-- Node 20 or later
-- `git`, and `gh` for PR state
+Build home once with the folder daily should start in. After that, **Cmd-Shift-H** goes there:
 
-## Concepts
+```sh
+node ~/rex-config/tui/home.js --cwd /path/to/your/repo
+```
 
-| Herdr | Rex |
-| --- | --- |
-| space | session |
-| tab | tab |
-| agent | a pane whose program reports status (OSC 7501). Claude Code does this natively. |
-| sidebar (spaces and agents) | Rex's sidebar (Cmd-B) and its Activity view |
-| mods | Lua actions in `rex/`, and Node TUIs in `tui/` |
+Start a first job by telling daily what you want, or with `ws new export-button "Add an export button to the reports page"`. `./verify.sh` checks the setup.
+
+### Optional settings
+
+- **Ticket links.** `~/.config/rex-config/links.json` turns ticket ids on the pad into links: `{"tickets": {"url": "https://tracker/issue/{id}", "teams": ["ABC"]}}`.
+- **Look.** Run **Apply Ghostty Look** from the palette (Cmd-Shift-P) for my theme, font size and cursor. It needs Ghostty installed for the theme file.
+- **Promotions and reviews.** `ws promote` and `ws review` each keep one session for all such requests. They start `/promote` and `/pr-reviews`, which are skills you write for your own team; they aren't in this repo.
+
+## Home
+
+Cmd-Shift-H opens one tab: daily on the left, the pad on the right, and scratch under the pad.
+
+- **Daily** (`skills/daily/SKILL.md`) is the one conversation you type in. Start a fresh one each morning.
+- **The pad** (`tui/pad.js`) also writes `pad.md` and `pad.json` to `~/.local/state/rex-config/`, which is what daily reads. When something new needs you it reports `blocked` to Rex, so the alert comes from Rex. Press `v` on an item to read its full write-up.
+- **Scratch** is a plain Claude Code session for side questions, so they stay out of daily's context.
+
+Each run has its own session in Rex's sidebar, with its lead and workers in one tab.
 
 ## Keys
 
-Rex's own defaults, with two additions:
+Rex's own defaults, plus:
 
 | Key | Does |
 | --- | --- |
-| Cmd-Shift-H | Go home (build it if missing) and group the sidebar by priority |
+| Cmd-Shift-H | Go home, building or repairing it if needed |
 | Cmd-Shift-G | Go to the session of the item selected on the pad |
 | Cmd-Shift-C | Copy the focused agent's last reply for Slack, links kept (on the pad, `c` copies a line and `C` the whole pad) |
-| Alt-arrows, Cmd-arrows, Alt-Backspace, Cmd-Backspace | Word and line moves, typed into the terminal |
+| Alt-arrows, Cmd-arrows, Alt-Backspace, Cmd-Backspace | Word and line moves in the terminal |
 
-Everything else this config adds is in the command palette (Cmd-Shift-P), unbound: New Task Worktree, Clean Up Worktrees, Next Agent, For You, Toggle Job Board, Go to the Pad Item's Session. Run `rex keymap` to see the merged map.
+The rest is in the palette: New Task Worktree, Clean Up Worktrees, Next Agent, For You, Toggle Job Board.
 
-## Home: talk to daily, read the pad
+## Commands
 
-Cmd-Shift-H opens the **home** session (`tui/home.js` builds it the first time). It is one tab: daily on the left, the pad over scratch on the right.
+| Command | Does |
+| --- | --- |
+| `ws new`, `ws ls`, `ws close` | Start, list and end runs. `--mini` starts a one-session run in its own worktree. |
+| `can-merge <PR>` | GitHub's answer on one PR: `merge`, `checks` (still running) or `blocked`, with the reason |
+| `sweep` | List runs whose agents look lost, stuck or stalled. Daily runs it every hour. |
+| `pad`, `pad-render`, `pad-wait` | Used by daily: answer an item, print the pad, wake when something new appears |
+| `incidents` | Build the incident monitor below |
 
-- **Left, daily.** A Claude Code session that loads the `daily` skill (`skills/daily/SKILL.md`). It is the one conversation you type in. It answers pad items by number (`2 yes`, `3 merge`, `1 hold until Thursday`), starts runs (`ws new`, `--mini` for a one-session run) and promotions (`ws promote`) and reviews of other people's PRs (`ws review`), each with one session for all its requests (they need `promote` and `pr-reviews` skills of your own), and otherwise says nothing: it watches nothing and relays nothing. Start a fresh one each morning.
-- **Right, the pad** (`tui/pad.js`). One screen of what needs you, numbered: decisions (with the lead's advice), actions, PRs GitHub says you can merge, and approved promotions you started. Below them, dimmed, what waits on someone else. It is rebuilt within seconds of any change, from every open run's `## For you`, `## Asked by you` and `## Waiting on others`, GitHub's merge verdicts; no model is involved. A number stays with its item while it is listed. PR numbers and ticket ids are links (click them); the ticket tracker's address comes from `~/.config/rex-config/links.json`, `{"tickets": {"url": "https://tracker/issue/{id}", "teams": ["ABC"]}}`, which stays out of this repo. The same list is written to `~/.local/state/rex-config/pad.md` and `pad.json`, which is what daily reads. When something new needs you, the pad reports `blocked` to Rex (OSC 7501), so Rex's sidebar, notification and Dock badge come from Rex itself.
-- **Under the pad, scratch.** A plain Claude Code session for random questions, so they stay out of daily's context. Nothing tracks it; if you quit it, Cmd-Shift-H opens a fresh one.
+## Incident monitor (optional)
 
-The old board, pulse and workstation are gone; `node tui/home.js` closes their panes in an older home.
+`incidents` builds a separate session with a Claude Code pane and a plain script, `tui/alert-watch.js`. The script asks Datadog every 10 seconds which of your monitors are alerting and wakes the agent only when one starts or stops. What needs you goes on the pad in red, above everything else.
 
-Leads stay in their own run sessions. Rex's sidebar grouped by priority (Cmd-Shift-H sets it) shows which ones are waiting; Cmd-Shift-G ("Go to the Pad Item's Session" in the palette) goes to the session of the item selected on the pad. Double-click on the pad also switches session when Rex's Remote Control setting is on.
+It needs:
+- an `incident-monitor` skill of your own, which says what matters and what to do;
+- `~/.config/rex-config/incidents.json` with `query`, a Datadog monitor search such as `notification:slack-<channel>`, and optional `site`, `every_s`, `statuses` and `cwd`;
+- a Datadog API key and application key in the Keychain:
 
-**Who can merge.** `can-merge <PR>` prints GitHub's answer: `merge` (you can merge, bypassing any rule you're allowed to), `checks` (checks still running) or `blocked` (a rule you can't bypass, a conflict, failing checks). The pad, the board and the leads all use this one verdict, so a run never decides for itself that a PR needs someone else's review.
-
-**Lost agents.** `sweep` lists open runs whose lead pane is gone, which have a pane stuck at Claude Code's folder-trust prompt (flagged at once: nobody answers it), whose agents have sat at a prompt since the last sweep (it reads the screen to confirm), whose lead has been idle for 2 hours with units open, or that were punted over a day ago. Daily runs it every hour, nudges stalled leads and tells you the rest. It never answers a prompt.
-
-**Orchestrate runs** are one tab each: the lead on the left and its workers as panes beside it (orchestrate 0.2.2+), so the sidebar has one row per run. They write everything for you in `## For you` before any message, and punt with a `**Punted:** <why>` line, which the pad and board both honour.
-
-Daily keeps one `pad-wait` (`tui/pad-wait.js`) running as a background command. It reads
-`pad.json` every 5 seconds and exits when the pad lists items daily hasn't told you about, which
-wakes daily to explain them without being asked; it doesn't type into daily's pane.
-
-Daily ends each reply with the output of `pad-render` (`tui/pad-render.js`): every pad item with its
-number and links, "(new)" on items the last reply didn't show, and the other lists as counts. It
-reads `pad.json`, so daily never writes the pad from memory.
-
-Each pad item whose For you line ends in a tag (`[D3]`) carries its run's `### D3 …` Decisions
-entry as `detail` in `pad.json`. In the pad, the selected item previews it and `v` shows all of it.
-
-### Incident monitor
-
-`incidents` builds a separate Rex session (not on home): a Claude Code pane that loads the
-`incident-monitor` skill (kept in a private skills repo, since it names channels), and a `watch`
-pane running `tui/alert-watch.js`. The watcher is a plain script: every 10 seconds it asks
-Datadog's monitor search which monitors matching a query are in Alert, and types one line into
-the monitor pane when one starts or stops alerting. Between alerts no model runs. The monitor
-investigates and writes only what needs you to `runs/incident-monitor/state.md`; the pad shows a
-For you line starting `Incident:` in red, above everything else.
-
-Setup: `~/.config/rex-config/incidents.json` with `query` (a Datadog monitor search such as
-`notification:slack-<channel>`), and optional `site`, `every_s`, `statuses`, `cwd`; and a
-Datadog API key and application key in the Keychain:
-
-```
+```sh
 security add-generic-password -a "$USER" -s rex-config-datadog-api -w
 security add-generic-password -a "$USER" -s rex-config-datadog-app -w
 ```
 
-## Per-repo settings
+## Worktree settings
 
-The worktree commands read git config from the `rex.`, `herdr.` and `cmux.` namespaces, in that order:
+The worktree actions read these from each repo's git config:
 
 ```sh
 git config rex.branchPrefix yourname     # default: $REX_BRANCH_PREFIX, else $USER
@@ -115,18 +137,16 @@ git config rex.worktreeBase origin/main  # default: the remote's HEAD
 
 | Path | Contents |
 | --- | --- |
-| `rex/` | `init.lua` and its modules (`keys`, `agents`, `worktree`, `layout`, `look`). This folder is `~/.config/rex`. |
-| `bin/` | `task-worktree` and `worktree-prune`, the git work behind the actions. |
-| `tui/` | The pad, home builder, incident watch and job board. `tui/lib/` holds parsing copied unchanged from herdr-config's mods, with `host.js` standing in for the Herdr mod API. |
-| `skills/daily/` | The skill daily loads. |
-| `docs/rex-notes.md` | The Rex facts this relies on, checked against Rex 1.0.1. |
+| `rex/` | The Rex config: `init.lua` and its modules |
+| `tui/` | The pad, home, `ws` and the other commands. Parsing is in `tui/lib/`. |
+| `skills/daily/` | The skill daily loads |
+| `bin/` | The git work behind the worktree actions |
+| `docs/rex-notes.md` | The Rex facts this relies on, checked against Rex 1.0.1 |
 
-## Known gaps
+Rex is closed-source beta software, so action names may change. `rex keymap` reports bindings whose action no longer exists.
 
-- **Herdr's sidebar can't be rebuilt.** Rex's sidebar cannot be extended. Rex's sidebar and Activity view replace it, with the pad reporting what needs you as a status record (see Home).
-- **Herdr swapped panes; Rex moves them.** Cmd-Alt-Shift-arrows moves the focused pane.
-- **Rex is closed-source beta software.** Action names may change. `rex keymap` reports bindings whose action no longer exists.
+This grew out of [herdr-config](https://github.com/tstanmay13/herdr-config), my setup for another terminal app, so some comments in the code still mention Herdr.
 
 ## License
 
-The code is MIT.
+MIT

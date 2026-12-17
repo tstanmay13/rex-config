@@ -1,8 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readArgs, orchestratePrompt, standingStep } from "../tui/lib/workstreams.js";
+import { readArgs, defaultRepo, orchestratePrompt, standingStep } from "../tui/lib/workstreams.js";
 import { collect, chase, group, answered } from "../tui/pad-model.js";
 import { forYouByRun, reviewByRun } from "../tui/board-model.js";
+
+test("the default repository comes from WS_REPO, then settings.json, else there is none", () => {
+  assert.equal(defaultRepo({ WS_REPO: "/a" }, '{"repo":"/b"}'), "/a");
+  assert.equal(defaultRepo({}, '{"repo":"/b"}'), "/b");
+  assert.equal(defaultRepo({}, ""), null);
+  assert.equal(defaultRepo({}, "{not json"), null);
+});
 
 test("readArgs keeps words apart from options and their values", () => {
   assert.deepEqual(readArgs(["fix", "--repo", "/x", "the", "--mini", "button"], { values: ["--repo"], flags: ["--mini"] }),
