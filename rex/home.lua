@@ -2,6 +2,7 @@
 -- Leads stay in their own run sessions;
 -- Rex's sidebar, grouped by priority, shows which ones are waiting.
 --   Cmd-Shift-H  go home (builds the home session the first time)
+--   Cmd-Shift-A  history: past agent sessions in AgentsView, on a tab of its own; again goes back
 --   Cmd-Shift-C  copy the focused agent's last reply for Slack, links kept
 --   (palette) "Go to the Pad Item's Session": the run session of the item selected on the pad
 
@@ -50,6 +51,18 @@ rex.action {
   end,
 }
 
+rex.action {
+  name = "history_toggle", title = "Agent History (AgentsView)", category = "Home",
+  description = "Open the history tab with every past agent session, searchable; on it, go back home.",
+  run = function(ctx)
+    local id, r = node("history.js", {}, 90)
+    if not id or id == "" then error("history.js failed: " .. ((r and r.stderr) or "")) end
+    rex.client.queue("session.select", { session_id = id })
+    return true
+  end,
+}
+
 rex.bind("cmd+shift+h", "home_open")
+rex.bind("cmd+shift+a", "history_toggle")
 rex.bind("cmd+shift+c", "copy_reply")
 rex.bind("cmd+shift+g", "home_go")

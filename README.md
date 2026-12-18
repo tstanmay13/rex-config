@@ -97,6 +97,7 @@ Rex's own defaults, plus:
 | --- | --- |
 | Cmd-Shift-H | Go home, building or repairing it if needed |
 | Cmd-Shift-G | Go to the session of the item selected on the pad |
+| Cmd-Shift-A | Agent history: every past session in [AgentsView](#agent-history-optional), on a tab of its own; press again to go back |
 | Cmd-Shift-C | Copy the focused agent's last reply for Slack, links kept (on the pad, `c` copies a line and `C` the whole pad) |
 | Alt-arrows, Cmd-arrows, Alt-Backspace, Cmd-Backspace | Word and line moves in the terminal |
 
@@ -125,6 +126,12 @@ It needs:
 security add-generic-password -a "$USER" -s rex-config-datadog-api -w
 security add-generic-password -a "$USER" -s rex-config-datadog-app -w
 ```
+
+## Agent history (optional)
+
+Cmd-Shift-A opens a "history" tab in the home session with [AgentsView](https://www.agentsview.io), a local archive of every Claude Code and Codex session with search, usage and cost. It opens in a browser inside the terminal, so it is there when you want it and out of the way otherwise. Pressing the key again goes back to daily and the pad.
+
+It needs `agentsview` (`uv tool install agentsview`) and `terminal-browser`. The key starts AgentsView's server when it isn't running, on 127.0.0.1 only, with its usage reporting off (`AGENTSVIEW_TELEMETRY_ENABLED=0` and `DO_NOT_TRACK=1`). Its archive is a copy of your transcripts, in `~/.agentsview/`.
 
 ## Worktree settings
 

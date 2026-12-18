@@ -17,7 +17,7 @@ for f in "$REPO"/bin/worktree-prune "$REPO"/tui/*.js; do check "$(basename "$f")
 echo "installed"
 check "~/.config/rex links here" bash -c "[ \"\$(readlink -f \"\${XDG_CONFIG_HOME:-\$HOME/.config}/rex\")\" = \"\$(readlink -f '$REPO/rex')\" ]"
 check "home keys are bound" bash -c "k=\$(rex keymap 2>/dev/null); for a in home_open; do echo \"\$k\" | grep -q \$a || exit 1; done"
-check "only home and text keys are ours" bash -c "[ \$(rex keymap 2>/dev/null | grep -cE '(home|keys)\\.lua') -eq 9 ] && ! rex keymap 2>/dev/null | grep -qE '(layout|worktree|agents)\\.lua'"
+check "only home and text keys are ours" bash -c "[ \$(rex keymap 2>/dev/null | grep -cE '(home|keys)\\.lua') -eq 10 ] && ! rex keymap 2>/dev/null | grep -qE '(layout|worktree|agents)\\.lua'"
 check "agent skill installed" bash -c "rex skill status | grep -A2 'Claude Code' | grep -q 'skill  current'"
 check "pad command linked" bash -c "[ \"\$(readlink \$HOME/.local/bin/pad)\" = '$REPO/tui/pad.js' ]"
 check "can-merge command linked" bash -c "[ \"\$(readlink \$HOME/.local/bin/can-merge)\" = '$REPO/tui/can-merge.js' ]"
