@@ -13,6 +13,9 @@ check "lua config loads with no errors" bash -c "rex config check '$REPO/rex/ini
 check "node tests" node --test "$REPO"/test/*.test.mjs
 check "bin/task-worktree syntax" bash -n "$REPO/bin/task-worktree"
 for f in "$REPO"/bin/worktree-prune "$REPO"/tui/*.js; do check "$(basename "$f") syntax" node --check "$f"; done
+if [ -x "$HOME/.cargo/bin/cargo" ] || command -v cargo >/dev/null; then
+  check "history viewer tests (cargo)" bash -c "PATH=\$PATH:\$HOME/.cargo/bin cargo test --release --locked --quiet --manifest-path '$REPO/history/Cargo.toml'"
+fi
 
 echo "installed"
 check "~/.config/rex links here" bash -c "[ \"\$(readlink -f \"\${XDG_CONFIG_HOME:-\$HOME/.config}/rex\")\" = \"\$(readlink -f '$REPO/rex')\" ]"

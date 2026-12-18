@@ -2,7 +2,7 @@
 -- Leads stay in their own run sessions;
 -- Rex's sidebar, grouped by priority, shows which ones are waiting.
 --   Cmd-Shift-H  go home (builds the home session the first time)
---   Cmd-Shift-A  history: past agent sessions in AgentsView, on a tab of its own; again goes back
+--   Cmd-Shift-A  history: past agent sessions (rex-history over AgentsView), on a tab of its own; again goes back
 --   Cmd-Shift-C  copy the focused agent's last reply for Slack, links kept
 --   (palette) "Go to the Pad Item's Session": the run session of the item selected on the pad
 

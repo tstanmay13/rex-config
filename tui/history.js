@@ -1,20 +1,19 @@
 #!/usr/bin/env node
-// history.js: Cmd-Shift-A. A "history" tab in the home session with AgentsView
-// (https://www.agentsview.io), a local, searchable archive of every Claude Code and Codex session,
-// open in a terminal browser. It is there when you want it and out of the way otherwise:
-// pressing the key on the history tab goes back to daily and the pad.
+// history.js: Cmd-Shift-A. A "history" tab in the home session with rex-history, a fast text view
+// of AgentsView's archive (https://www.agentsview.io) of every Claude Code and Codex session.
+// It is there when you want it and out of the way otherwise: pressing the key on the history tab
+// goes back to daily and the pad.
 //   node tui/history.js   prints the home session's id; the key then selects it
 // It starts AgentsView's background server when it isn't running, with its usage reporting off
-// (AGENTSVIEW_TELEMETRY_ENABLED=0, DO_NOT_TRACK=1). Needs `agentsview` and `terminal-browser`.
-import { existsSync } from "node:fs";
+// (AGENTSVIEW_TELEMETRY_ENABLED=0, DO_NOT_TRACK=1). rex-history is the Rust program in history/;
+// it is built here (cargo) when it is missing or older than its source. Needs `agentsview`.
+import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { exec } from "./lib/host.js";
 import { paneProcess } from "./lib/panes.js";
 
 const HOME_LABEL = process.env.REX_HOME_SESSION || "home";
-const PORT = process.env.AGENTSVIEW_PORT || "8080";
-const ADDR = `http://127.0.0.1:${PORT}`;
 const QUIET = { AGENTSVIEW_TELEMETRY_ENABLED: "0", DO_NOT_TRACK: "1" };
 
 // Rex runs actions with a short PATH, so look in the usual install folders too.
@@ -30,9 +29,19 @@ async function rex(...args) {
   return r.stdout.trim().startsWith("{") ? JSON.parse(r.stdout) : r.stdout;
 }
 
-const agentsview = bin("agentsview"), browser = bin("terminal-browser");
+const agentsview = bin("agentsview");
 if (!agentsview) die("agentsview isn't installed: uv tool install agentsview (or brew install --cask agentsview)");
-if (!browser) die("terminal-browser isn't installed");
+
+// The viewer, rebuilt when its source changed since the last build (after a git pull, say).
+const crate = new URL("../history/", import.meta.url).pathname;
+const viewer = join(crate, "target/release/rex-history");
+const mtime = (p) => existsSync(p) ? statSync(p).mtimeMs : 0;
+if (mtime(viewer) < Math.max(...["src/main.rs", "Cargo.toml", "Cargo.lock"].map((f) => mtime(join(crate, f))))) {
+  const cargo = bin("cargo") ?? (existsSync(join(homedir(), ".cargo/bin/cargo")) ? join(homedir(), ".cargo/bin/cargo") : null);
+  if (!cargo) die("rex-history needs building and cargo isn't installed: https://rustup.rs");
+  const r = await exec(cargo, ["build", "--release", "--locked", "--manifest-path", join(crate, "Cargo.toml")], { timeout: 80_000 });
+  if (r.code !== 0 || !existsSync(viewer)) die(`rex-history didn't build: ${r.stderr.trim().split("\n").slice(-5).join(" ")}`);
+}
 
 // The server, started if it isn't running (after a reboot it isn't).
 const env = { ...process.env, ...QUIET };
@@ -59,12 +68,12 @@ if (history && wins.active_window_id === history.window_id && tab(HOME_LABEL)) {
   process.exit(0);
 }
 
-// The tab exists and its pane still runs the browser: show it. After a reboot Rex brings the pane
-// back as a plain shell, so a pane without terminal-browser in it is closed and opened again.
+// The tab exists and its pane still runs the viewer: show it. After a reboot Rex brings the pane
+// back as a plain shell, and an older setup ran a browser there; either way it is opened again.
 if (history) {
   const block = history.focused_block_id;
   const p = block && await paneProcess(home, block);
-  const runs = p && [p.child, p.foreground].some((x) => /terminal-browser/.test(`${x?.path ?? ""} ${x?.argv0 ?? ""}`));
+  const runs = p && [p.child, p.foreground].some((x) => /rex-history/.test(`${x?.path ?? ""} ${x?.argv0 ?? ""}`));
   if (runs) {
     await rex("window", "focus", "-s", home, history.window_id);
     console.log(home);
@@ -72,5 +81,5 @@ if (history) {
   }
   await rex("window", "close", "-s", home, history.window_id).catch(() => {});
 }
-await rex("window", "new", "-s", home, "history", "--cwd", homedir(), "--", browser, "open", ADDR);
+await rex("window", "new", "-s", home, "history", "--cwd", homedir(), "--env", "AGENTSVIEW_TELEMETRY_ENABLED=0", "--env", "DO_NOT_TRACK=1", "--", viewer);
 console.log(home);

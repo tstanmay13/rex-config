@@ -47,6 +47,13 @@ say "pad-render command (prints the Pad block daily ends each reply with, from p
 ln -sfn "$REPO/tui/pad-render.js" "$HOME/.local/bin/pad-render"
 say "incidents command (build the incident monitor session; needs ~/.config/rex-config/incidents.json): ~/.local/bin/incidents"
 ln -sfn "$REPO/tui/incidents.js" "$HOME/.local/bin/incidents"
+CARGO="$(command -v cargo || echo "$HOME/.cargo/bin/cargo")"
+if [ -x "$CARGO" ]; then
+  say "rex-history (the Cmd-Shift-A history tab; Cmd-Shift-A also builds it when its source changes)"
+  "$CARGO" build --release --locked --quiet --manifest-path "$REPO/history/Cargo.toml"
+else
+  say "rex-history skipped: the Cmd-Shift-A history tab needs Rust (https://rustup.rs)"
+fi
 
 say "daily skill (the conversation beside the pad): ~/.claude/skills/daily"
 mkdir -p "$HOME/.claude/skills"

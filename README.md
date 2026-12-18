@@ -97,7 +97,7 @@ Rex's own defaults, plus:
 | --- | --- |
 | Cmd-Shift-H | Go home, building or repairing it if needed |
 | Cmd-Shift-G | Go to the session of the item selected on the pad |
-| Cmd-Shift-A | Agent history: every past session in [AgentsView](#agent-history-optional), on a tab of its own; press again to go back |
+| Cmd-Shift-A | Agent history: every past session, searchable, on a tab of its own ([details](#agent-history-optional)); press again to go back |
 | Cmd-Shift-C | Copy the focused agent's last reply for Slack, links kept (on the pad, `c` copies a line and `C` the whole pad) |
 | Alt-arrows, Cmd-arrows, Alt-Backspace, Cmd-Backspace | Word and line moves in the terminal |
 
@@ -129,9 +129,11 @@ security add-generic-password -a "$USER" -s rex-config-datadog-app -w
 
 ## Agent history (optional)
 
-Cmd-Shift-A opens a "history" tab in the home session with [AgentsView](https://www.agentsview.io), a local archive of every Claude Code and Codex session with search, usage and cost. It opens in a browser inside the terminal, so it is there when you want it and out of the way otherwise. Pressing the key again goes back to daily and the pad.
+Cmd-Shift-A opens a "history" tab in the home session with every past Claude Code and Codex session, from the local archive [AgentsView](https://www.agentsview.io) keeps. It is there when you want it and out of the way otherwise. Pressing the key again goes back to daily and the pad.
 
-It needs `agentsview` (`uv tool install agentsview`) and `terminal-browser`. The key starts AgentsView's server when it isn't running, on 127.0.0.1 only, with its usage reporting off (`AGENTSVIEW_TELEMETRY_ENABLED=0` and `DO_NOT_TRACK=1`). Its archive is a copy of your transcripts, in `~/.agentsview/`.
+The tab runs `rex-history`, a small Rust program in `history/` that draws plain text, so it stays fast. A web page drawn inside a terminal pane redraws as images and lags. It lists sessions newest first. `/` filters them by name as you type, and Enter on the filter searches every message. Enter opens a transcript (at the match, after a search), `o` opens the session in AgentsView's web UI for charts and cost, and Esc goes back.
+
+It needs `agentsview` (`uv tool install agentsview`) and Rust (`cargo`, from [rustup](https://rustup.rs)). `install.sh` builds the viewer, and the key rebuilds it when its source changes. The key starts AgentsView's server when it isn't running, on 127.0.0.1 only, with its usage reporting off (`AGENTSVIEW_TELEMETRY_ENABLED=0` and `DO_NOT_TRACK=1`). Its archive is a copy of your transcripts, in `~/.agentsview/`.
 
 ## Worktree settings
 
