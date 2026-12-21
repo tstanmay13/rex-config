@@ -109,7 +109,7 @@ Start new runs, the promote session and the reviews session yourself, without as
 - **"What should I review?"**: run `review-queue` (from the human's own reviews skill, if they have it) and paste its list, then ask which ones to send. If they pick some, that's a review request, as above.
 - **A question to look into** ("look at this incident", "what's happening on this comment"): tell them to ask it in the scratch pane under the pad, so it stays out of this context.
 - **A lead says the work isn't its run's**: start the new run from what it wrote, and tell the human in one line.
-- **Punt a run**: add `**Punted:** <why; when to unpunt>` under the run's `**Rex session:**` line in its state.md. Unpunt by removing that line. It hides the whole run from the pad, so when the human punts one item ("3 punt until after the release"), answer that item instead and never add this line. If the pad says "Hidden, run punted" for a run the human is still working on, read the line in its state.md and tell them.
+- **Punt a run**: add `**Punted:** <why; when to unpunt>` under the run's `**Rex session:**` line in its state.md. Unpunt by removing that line. It hides the whole run from the pad, so when the human punts one item ("3 punt until after the release"), answer that item instead and never add this line. The pad's "Paused by you" lines name every punted or paused run, how long it has been stopped and the human's open PRs it holds; when one of those PRs is asked about (a review, a merge), say first that its run is paused.
 
 ## Tell the human what's new on the pad
 

@@ -14,12 +14,12 @@ import { forYouByRun, reviewByRun } from "./board-model.js";
 import { rexSession } from "./lib/leads.js";
 import { paneProcess, isClaude } from "./lib/panes.js";
 import { tables, section, decisions, reportsIn } from "./lib/state.js";
-import { loadPunted } from "./lib/punted.js";
+import { loadPunted, stoppedLine } from "./lib/punted.js";
 import { mergeVerdict, myOpenPrs, promotions, forget, me, reportErrors } from "./lib/merge.js";
 import { watch } from "node:fs";
 import { ROOTS } from "./runs.js";
 import { stateHome, exec } from "./lib/host.js";
-import { collect, number, fresh, markdown, links, linked, answered, chase, untracked, clip, puntedLine, group, seenKeys, HOLD_MS } from "./pad-model.js";
+import { collect, number, fresh, markdown, links, linked, answered, chase, untracked, clip, paused, pausedText, group, seenKeys, HOLD_MS } from "./pad-model.js";
 import { homedir } from "node:os";
 
 import { settingsOrg } from "./lib/workstreams.js";
@@ -284,8 +284,11 @@ async function look() {
     mine = l;
     soon();
   }).catch(() => {});
+  // Every stopped run, punted (off the pad) or paused (on it), with how long and what it holds.
+  const stopped = all.filter((r) => r.text && !/^\*\*Closed:\*\*/m.test(r.text) && now - r.mtime < RECENT_S && (punted.has(r.run) || stoppedLine(r.text)));
+  got.paused = paused({ runs: stopped.map((r) => ({ run: r.run, text: r.text, hidden: punted.has(r.run), forYou: section(r.text, "For you")?.length ?? 0 })), prs: mine, usual });
   const isPunted = (r) => r.text && punted.has(r.run) && !/^\*\*Closed:\*\*/m.test(r.text);
-  got.untracked = untracked({ prs: mine, shown: [...got.items, ...got.chase, ...got.waiting, ...got.working], punted: all.filter(isPunted).map((r) => r.text), open, usual, verdicts });
+  got.untracked = untracked({ prs: mine, shown: [...got.items, ...got.chase, ...got.waiting, ...got.working, ...got.paused], punted: all.filter(isPunted).map((r) => r.text), open, usual, verdicts });
   for (const x of got.untracked) {
     const repo = x.key.slice("untracked:".length).split("#")[0], k = `${repo}#${x.pr}`;
     mergeVerdict(repo, x.pr).then((v) => {
@@ -295,9 +298,6 @@ async function look() {
       if (was?.state !== v.state || was?.why !== v.why) soon();
     }).catch(() => {});
   }
-  // Punted runs stay off the pad, but say so while they still list something for you.
-  got.punted = all.filter((r) => r.text && punted.has(r.run) && !/^\*\*Closed:\*\*/m.test(r.text) && now - r.mtime < RECENT_S)
-    .map((r) => ({ run: r.run.replace(/^\d{4}-\d{2}-\d{2}-/, ""), items: section(r.text, "For you")?.length ?? 0 })).filter((r) => r.items);
   return got;
 }
 
@@ -326,7 +326,7 @@ function status(items, isNew) {
 }
 
 // ---------- drawing ----------
-const ui = { items: [], chase: [], waiting: [], untracked: [], sent: [], working: [], punted: [], sel: 0, note: "", at: "", lineMap: {} };
+const ui = { items: [], chase: [], waiting: [], untracked: [], sent: [], working: [], paused: [], sel: 0, note: "", at: "", lineMap: {}, top: 0, follow: true };
 const selectable = () => [...ui.items, ...ui.chase, ...ui.untracked, ...ui.waiting];
 // Your PR counts in the org of the repo most runs are in: refreshed every 15 minutes, in the
 // background, and kept in pad-stats.json so a restart shows the last counts at once.
@@ -447,12 +447,30 @@ function render() {
       push(`${on}${C.dim} · ${linked(wrap(`${w.text} · ${w.run}`, cols - 4)[0], w.links, osc8)}${C.off}`, i);
     });
   }
-  if (ui.punted.length) { push(""); wrap(puntedLine(ui.punted), cols - 4, "    ").forEach((l) => push(`${C.dim}${l}${C.off}`)); }
+  if (ui.paused.length) {
+    push("");
+    push(`${C.dim}Paused by you${C.off}`);
+    for (const p of ui.paused) wrap(pausedText(p), cols - 4).forEach((l, j) => push(`${C.dim} ${j ? "  " : "· "}${linked(l, p.links, osc8)}${C.off}`));
+  }
   const foot = `${C.dim}${ui.note || "⏎ open · v detail · c copy line · C copy pad · r refresh · answer in daily: \"2 yes\""}${C.off}`;
   const stat = statsLine();
-  const body = out.slice(0, Math.max(1, rows - (stat ? 3 : 2)));
-  if (out.length > body.length) body[body.length - 1] = `${C.dim}  … ${out.length - body.length + 1} more lines in pad.md${C.off}`;
-  ui.lineMap = map;
+  // Scrolling: the wheel moves the view (ui.top); j/k move the selection and the view follows it.
+  const avail = Math.max(3, rows - (stat ? 3 : 2));
+  const selLine = Number(Object.keys(map).find((r) => map[r] === ui.sel) ?? 1) - 1;
+  if (ui.follow) {
+    if (selLine < ui.top + 1) ui.top = selLine - 1;
+    if (selLine > ui.top + avail - 2) ui.top = selLine - avail + 2;
+  }
+  ui.top = Math.max(0, Math.min(ui.top, out.length - avail));
+  const body = out.slice(ui.top, ui.top + avail);
+  const above = ui.top, below = out.length - ui.top - body.length;
+  if (above) body[0] = `${C.dim}  ↑ ${above} more · scroll or k${C.off}`;
+  if (below) body[body.length - 1] = `${C.dim}  ↓ ${below} more · scroll or j${C.off}`;
+  ui.lineMap = {};
+  body.forEach((_, j) => {
+    const i = map[ui.top + j + 1];
+    if (i != null && !(above && j === 0) && !(below && j === body.length - 1)) ui.lineMap[j + 1] = i;
+  });
   process.stdout.write("\x1b[H" + body.map((l) => l + "\x1b[K").join("\r\n") + "\x1b[J" + (stat ? `\x1b[${rows - 1};1H${stat}\x1b[K` : "") + `\x1b[${rows};1H${foot}\x1b[K`);
 }
 
@@ -488,21 +506,21 @@ async function pass() {
     // A state file from before `seen` existed: treat every saved number as just seen, so none is lost.
     const numbered = number(grouped.items, prev.numbers, prev.seen ?? Object.fromEntries(Object.keys(prev.numbers).map((k) => [k, Date.now()])));
     const items = [...numbered.items].sort((a, b) => a.n - b.n);
-    const { waiting, working, punted } = got, toChase = got.chase ?? [], numbers = numbered.numbers, loose = got.untracked ?? [];
+    const { waiting, working, paused: stopped } = got, toChase = got.chase ?? [], numbers = numbered.numbers, loose = got.untracked ?? [];
     writeAtomic("pad-answered.json", JSON.stringify(marks, null, 2));
     // What was listed in the last HOLD_MS is known, so a line that drops out for a pass isn't new.
     const told = Object.fromEntries(Object.entries(prev.told ?? {}).filter(([, t]) => Date.now() - t < HOLD_MS));
     const isNew = !!prev.told && fresh(items, Object.keys(told)).length > 0;
     for (const k of seenKeys(items)) told[k] = Date.now();
     const at = hhmm();
-    const md = markdown({ items, chase: toChase, untracked: loose, waiting, sent, working, punted }, at);
-    const json = JSON.stringify({ at: new Date().toISOString(), items, chase: toChase, untracked: loose, sent, working, waiting, punted }, null, 2);
+    const md = markdown({ items, chase: toChase, untracked: loose, waiting, sent, working, paused: stopped }, at);
+    const json = JSON.stringify({ at: new Date().toISOString(), items, chase: toChase, untracked: loose, sent, working, waiting, paused: stopped }, null, 2);
     const changed = md.replace(/ · \d+:\d+/, "") !== (readJson("pad-state.json", {}).md ?? "");
     writeAtomic("pad.json", json);
     if (changed) { writeAtomic("pad.md", md); log("pad changed:", items.length, "for you,", waiting.length, "waiting"); }
     writeFileSync(P("pad-state.json"), JSON.stringify({ numbers, seen: numbered.seen, letters: grouped.letters, told, md: md.replace(/ · \d+:\d+/, "") }));
     const key = selectable()[ui.sel]?.key;
-    Object.assign(ui, { items, chase: toChase, untracked: loose, waiting, sent, working, punted, at });
+    Object.assign(ui, { items, chase: toChase, untracked: loose, waiting, sent, working, paused: stopped, at });
     const i = selectable().findIndex((x) => x.key === key);
     ui.sel = i >= 0 ? i : Math.min(ui.sel, Math.max(0, selectable().length - 1));
     status(items, isNew);
@@ -540,10 +558,22 @@ function wholePad() {
 }
 process.stdin.on("data", (d) => {
   let k = d.toString();
+  // A fast wheel sends several mouse events in one chunk: scroll by all of them.
+  const events = [...k.matchAll(/\x1b\[<(\d+);(\d+);(\d+)([Mm])/g)];
+  if (events.length > 1 || (events.length === 1 && events[0][0] !== k)) {
+    const wheel = events.filter((e) => e[1] === "64" || e[1] === "65");
+    if (wheel.length && !ui.view) {
+      for (const e of wheel) ui.top += e[1] === "64" ? -3 : 3;
+      ui.follow = false;
+      render();
+      return;
+    }
+    k = events[events.length - 1][0];
+  }
   const m = /^\x1b\[<(\d+);(\d+);(\d+)([Mm])$/.exec(k);
   if (m) {
     const [btn, row, press] = [+m[1], +m[3], m[4] === "M"];
-    if (btn === 64 || btn === 65) k = btn === 64 ? "k" : "j";
+    if (btn === 64 || btn === 65) { if (!ui.view) { ui.top += btn === 64 ? -3 : 3; ui.follow = false; render(); return; } k = btn === 64 ? "k" : "j"; }
     else if (btn !== 0 || !press) return;
     else {
       const i = ui.lineMap[row];
@@ -558,6 +588,14 @@ process.stdin.on("data", (d) => {
   ui.note = "";
   const all = selectable();
   if (k === "\x03" || k === "q") { restore(); process.exit(0); }
+  const page = Math.max(1, (process.stdout.rows || 30) - 4);
+  if (["\x1b[5~", "\x1b[6~", "\x1b[H", "\x1b[F", "\x1b[1~", "\x1b[4~"].includes(k) && !ui.view) {
+    ui.follow = false;
+    ui.top = k === "\x1b[5~" ? ui.top - page : k === "\x1b[6~" ? ui.top + page : ["\x1b[H", "\x1b[1~"].includes(k) ? 0 : 1e9;
+    render();
+    return;
+  }
+  if (k !== "r" && k !== "C") ui.follow = true;
   if (k === "j" || k === "\x1b[B") ui.sel = Math.min(ui.sel + 1, all.length - 1);
   else if (k === "k" || k === "\x1b[A") ui.sel = Math.max(ui.sel - 1, 0);
   else if (k === "r") { forget(); soon(0); return; }

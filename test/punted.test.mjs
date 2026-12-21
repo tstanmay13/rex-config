@@ -37,3 +37,18 @@ test("a lead's own ## Paused section punts the run too, and p takes it out", asy
   assert.ok(!after.includes("## Paused") && after.includes("## For you\n- Do a thing"));
   assert.equal(puntedBy("# State\n**Paused:** waiting\n"), "waiting");
 });
+
+test("a stopped run's line says when it stopped; an item-level punt doesn't stop the run", async () => {
+  const { stoppedLine, stoppedSince } = await import("../tui/lib/punted.js");
+  const now = new Date(2026, 11, 21, 13);
+  const paused = "# Run\n**Paused (Kim via daily, 17 Dec):** \"pause all\". Nothing moves.\n";
+  assert.match(stoppedLine(paused), /^\*\*Paused \(Kim/);
+  assert.deepEqual(stoppedSince(stoppedLine(paused), now), new Date(2026, 11, 17));
+  // The first date is when it stopped; later ones are history.
+  assert.deepEqual(stoppedSince("**Punted:** paused all tasks on 16 Dec; already punted on 11 Dec", now), new Date(2026, 11, 16));
+  assert.equal(stoppedSince("**Punted:** until you say to resume", now), null);
+  // A date later in the year than now is last year's.
+  assert.deepEqual(stoppedSince("**Punted:** on 28 Dec", new Date(2027, 0, 3)), new Date(2026, 11, 28));
+  assert.equal(stoppedLine("**Punted by Kim, 14 Dec 2026: not now.** Kept for later."), null);
+  assert.equal(stoppedLine("**Postponed item, not the run** (a line)"), null);
+});

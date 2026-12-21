@@ -325,11 +325,29 @@ test("a mark from before marks kept the question takes the text it first sees", 
   assert.equal(answered([{ ...x, text: "Do another thing [C1]" }], got.marks).items.length, 1);
 });
 
-test("a punted run that still lists items for you is named, not silently hidden", () => {
-  const punted = [{ run: "x", items: 3 }];
-  assert.match(markdown({ items: [], waiting: [], punted }, "1:00"), /Hidden, run punted: x \(3 for you\)/);
-  assert.match(padBlock({ punted }).text, /Hidden, run punted: x \(3 for you\)\./);
-  assert.doesNotMatch(padBlock({}).text, /punted/);
+test("every stopped run gets a line: how long, and the open PRs of yours it holds", async () => {
+  const { paused, pausedText } = await import("../tui/pad-model.js");
+  const app = "acme/app", now = new Date(2026, 11, 21, 13);
+  const prs = ["584", "996", "777"].map((pr) => ({ repo: app, pr, title: `T${pr}` }));
+  const runs = [
+    { run: "2026-12-10-quiet", text: "**Punted:** later", hidden: true, forYou: 0 },
+    { run: "2026-12-09-cleanup", text: "**Punted:** paused all tasks on 16 Dec\n", hidden: true, forYou: 2 },
+    { run: "2026-12-07-research", hidden: false, forYou: 0,
+      text: "**Paused (via daily, 17 Dec):** stop\n**Exception (via daily, 21 Dec):** U32 (#584) is resumed\n| U32 | #584 |\n| U9 | #996 |\n" },
+  ];
+  const got = paused({ runs, prs, usual: app, now });
+  assert.deepEqual(got.map((p) => pausedText(p)), [
+    "research · paused 4 days (since 17 Dec) · your open PRs: #584 (resumed), #996",
+    "cleanup · paused 5 days (since 16 Dec) · hidden from the pad, 2 for you",
+    "quiet · paused · nothing open",
+  ]);
+  assert.equal(got[0].links["#584"], "https://github.com/acme/app/pull/584");
+  const md = markdown({ items: [], waiting: [], paused: got }, "1:00");
+  assert.match(md, /Paused by you\n- research · paused 4 days .*\n- cleanup .*\n- quiet · paused · nothing open/);
+  // Daily's block names the runs holding something and counts the rest.
+  const block = padBlock({ paused: got }).text;
+  assert.match(block, /Paused by you:\n- research · paused 4 days \(since 17 Dec\) · your open PRs: \[#584\]\(.*\) \(resumed\), \[#996\]\(.*\)\n- cleanup .*2 for you\n1 more paused run with nothing open\./);
+  assert.doesNotMatch(padBlock({}).text, /Paused/);
 });
 
 test("a run's questions and answers are one item: lettered questions, answers folded in", () => {

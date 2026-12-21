@@ -20,6 +20,31 @@ export function puntedBy(text = "") {
   const s = SECTION.exec(text);
   return s ? s[0].replace(/^## \w+\s*\n/, "").trim().split("\n")[0] : null;
 }
+// The line that stops the whole run, for saying how long it has been stopped: the punt line or
+// section above, or "**Paused (who, when):**" as daily writes it. That one stops the run without
+// hiding it, since a lead may still carry an exception (an "**Exception …:**" line) for one PR.
+// An item-level note ("**Punted by Kim, 14 Dec: …**") stops nothing. Null when nothing stops it.
+const QUALIFIED = /^\*\*Paused \([^)\n]*\):\*\*.*$/m;
+export function stoppedLine(text = "") {
+  const l = LINE.exec(text) ?? QUALIFIED.exec(text);
+  if (l) return l[0].trim();
+  const s = SECTION.exec(text);
+  return s ? s[0].trim().split("\n").slice(0, 2).join(" ") : null;
+}
+
+// The day a stop line gives ("16 Dec", "Dec 16", "16 Dec 2026"), the first one it names; a date
+// without a year that would be in the future is last year's. Null when it names no day.
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+export function stoppedSince(line = "", now = new Date()) {
+  const mon = "(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*";
+  const m = new RegExp(`\\b(\\d{1,2}) ${mon}(?:,? (\\d{4}))?\\b|\\b${mon} (\\d{1,2})(?:,? (\\d{4}))?\\b`, "i").exec(line ?? "");
+  if (!m) return null;
+  const day = Number(m[1] ?? m[5]), month = MONTHS.indexOf((m[2] ?? m[4]).slice(0, 3).toLowerCase()), year = m[3] ?? m[6];
+  if (year) return new Date(Number(year), month, day);
+  const d = new Date(now.getFullYear(), month, day);
+  return d > now ? new Date(now.getFullYear() - 1, month, day) : d;
+}
+
 const unmark = (text) => text.replace(LINE, "").replace(SECTION, "");
 
 function listed() {
