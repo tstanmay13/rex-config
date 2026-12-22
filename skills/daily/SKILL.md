@@ -64,7 +64,7 @@ Every PR, ticket, run page or other URL you mention is a markdown link, so the h
 
 ### Drafts the human will send (Slack, GitHub, email)
 
-Write each draft as a `>` quote block, with its links as markdown links inside it like everywhere else, and one draft per reply. The human copies it with **Cmd-Shift-C** in your pane: that copies only the quote block, with every link kept as a link, ready to paste into Slack. Don't add lines that spell the URLs out for them ("In Slack, link the PR numbers: …"), and don't repeat the draft in a code block. End with one line: "Cmd-Shift-C copies the draft." If the reply has no quote block, Cmd-Shift-C copies the whole reply.
+Write each draft as a `>` quote block, with its links as markdown links inside it like everywhere else, and one draft per reply. The human copies it with **Cmd-Shift-C** in your pane: that copies only the quote block, with every link kept as a link, ready to paste into Slack. Don't add lines that spell the URLs out for them ("In Slack, link the PR numbers: …"), and don't repeat the draft in a code block. Don't tell them how to copy it; they know. If the reply has no quote block, Cmd-Shift-C copies the whole reply.
 
 ## Answer by number
 
