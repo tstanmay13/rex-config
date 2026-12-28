@@ -1,11 +1,14 @@
 // merge.js: asks GitHub whether you can merge a PR yourself (see ../merge-model.js for the
 // rules). Rulesets, CODEOWNERS and team members change rarely, so they are cached for 10
-// minutes; a PR's own state is cached for 45 seconds. Every call is gh, as you.
+// minutes; a PR's own state is cached for 20 seconds, or longer when the caller says so. Every call is gh, as you.
 
 import { exec } from "./host.js";
 import { branchRules, parseCodeowners, verdict, promotionRows, askedOf, settled } from "../merge-model.js";
 
 const REPO_TTL = 10 * 60_000, PR_TTL = 20_000;
+// For open PRs no run tracks: they rarely move, and asking every 20 seconds spends the hourly
+// GitHub limit that every agent on this machine shares.
+export const SLOW_TTL = 5 * 60_000;
 const cache = new Map(); // key -> { at, value, pending }
 
 // Drop the cached PR verdicts and promotion lists (not the repo rules), so the next ask goes to GitHub.
@@ -67,9 +70,9 @@ const FIELDS = "state,isDraft,mergeable,files,reviews,statusCheckRollup,author,b
 // The verdict on PR `n` of `repo` ("owner/name"): { state, why } from merge-model's verdict(),
 // or null when GitHub can't be asked (offline, no gh auth): the board then keeps what the run
 // says.
-export async function mergeVerdict(repo, n) {
+export async function mergeVerdict(repo, n, ttl = PR_TTL) {
   if (!repo || !n) return null;
-  return cached(`pr:${repo}#${n}`, PR_TTL, async () => {
+  return cached(`pr:${repo}#${n}`, ttl, async () => {
     const info = await repoInfo(repo);
     if (!info) return null;
     const pr = await settled(() => gh(["pr", "view", String(n), "-R", repo, "--json", FIELDS]), { last: lastKnown.get(`${repo}#${n}`) });

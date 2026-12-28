@@ -15,7 +15,7 @@ import { rexSession } from "./lib/leads.js";
 import { paneProcess, isClaude } from "./lib/panes.js";
 import { tables, section, decisions, reportsIn } from "./lib/state.js";
 import { loadPunted, stoppedLine } from "./lib/punted.js";
-import { mergeVerdict, myOpenPrs, promotions, forget, me, reportErrors } from "./lib/merge.js";
+import { mergeVerdict, SLOW_TTL, myOpenPrs, promotions, forget, me, reportErrors } from "./lib/merge.js";
 import { watch } from "node:fs";
 import { ROOTS } from "./runs.js";
 import { stateHome, exec } from "./lib/host.js";
@@ -291,7 +291,7 @@ async function look() {
   got.untracked = untracked({ prs: mine, shown: [...got.items, ...got.chase, ...got.waiting, ...got.working, ...got.paused], punted: all.filter(isPunted).map((r) => r.text), open, usual, verdicts });
   for (const x of got.untracked) {
     const repo = x.key.slice("untracked:".length).split("#")[0], k = `${repo}#${x.pr}`;
-    mergeVerdict(repo, x.pr).then((v) => {
+    mergeVerdict(repo, x.pr, SLOW_TTL).then((v) => {
       const was = verdicts[k];
       if (!v) return;
       verdicts[k] = v;
