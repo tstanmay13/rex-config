@@ -403,3 +403,17 @@ test("an open PR nothing on the pad mentions is listed; a punted run's PRs, show
   assert.match(block, /nothing here tracks:\n- \[#938\]\(.*\) T938 · needs 1 approval · nobody asked to review · no run\n\nAlso/);
   assert.match(block, /0 reviews to chase, 2 older open PRs nothing tracks\./);
 });
+
+test("a run that waits on a PR can't hide another run's merge line for it, whichever is read first", () => {
+  const waits = { run: "2026-01-02-tests" }, asks = { run: "2026-01-01-checks" };
+  const input = {
+    forYou: { [asks.run]: [{ ask: "Merge #12 — flags strict checks", pr: "12", unit: "U1" }] },
+    review: { [waits.run]: [{ ask: "#12 flags strict checks — approved, still open", pr: "12" }] },
+    verdicts: { [`${asks.run}#12`]: { state: "merge", why: "you can merge" }, [`${waits.run}#12`]: { state: "merge", why: "you can merge" } },
+  };
+  for (const runs of [[waits, asks], [asks, waits]]) {
+    const got = collect({ ...input, runs });
+    assert.deepEqual(got.items.map((x) => [x.pr, x.run]), [["12", "checks"]]);
+    assert.equal(got.waiting.length, 0);
+  }
+});

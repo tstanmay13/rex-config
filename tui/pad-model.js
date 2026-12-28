@@ -24,6 +24,10 @@ export function splitAdvice(text = "") {
 
 export const isQuestion = (text = "") => /^decide\b/i.test(text) || /\?\s*(\[[^\]]*\])?\s*$/.test(splitAdvice(text).text);
 
+// "Merge #N …", "Approve #N …" or "Approve and merge #N …" only: "Approve posting the question on
+// #N?" is a decision.
+const asksMerge = (x, text) => !!x.pr && new RegExp(`^(merge|approve(\\s+and\\s+merge)?)\\s+(pr\\s+)?#${x.pr}\\b`, "i").test(text);
+
 // runs: [{ run, session_id, lead }] (open, not punted). forYou: forYouByRun() items by run.
 // review: reviewByRun() by run. verdicts: { "<run>#<pr>": mergeVerdict() }. promos: promotionRows().
 // Returns { items: [{ key, kind, run, text, advice, pr, url, why, session_id, lead }], waiting: [...] }.
@@ -34,6 +38,9 @@ export function collect({ runs = [], forYou = {}, review = {}, verdicts = {}, pr
   const items = [], waiting = [], working = [], seenPr = new Set(), spokenFor = new Set();
   // verdicts are keyed "<run>#<pr>" (the run's repo), or by the bare number in older callers.
   const verdictOf = (run, pr) => verdicts[`${run}#${pr}`] ?? verdicts[pr];
+  // PRs a run asks you to merge. That line is the PR's row even when a run read earlier waits on
+  // the same PR, so the wait can't hide the merge.
+  const toMerge = new Set(Object.values(forYou).flat().filter((x) => asksMerge(x, splitAdvice(x.ask ?? "").text)).map((x) => x.pr));
   const place = ([where, row]) => (where === "items" ? items : waiting).push(row);
   for (const r of runs) {
     const base = { run: short(r.run), state: r.state ?? null, session_id: r.session_id ?? null, lead: r.lead ?? null };
@@ -55,9 +62,7 @@ export function collect({ runs = [], forYou = {}, review = {}, verdicts = {}, pr
       const tag = tagOf(x), textKey = `f:${r.run}:${x.ask}`;
       const id = tag && uses[tag] === 1 ? { key: `t:${r.run}:${tag}`, alias: textKey, tag } : { key: textKey, tag: tag || null };
       const { text, advice } = splitAdvice(x.ask ?? "");
-      // "Merge #N …", "Approve #N …" or "Approve and merge #N …" only: "Approve posting the question
-      // on #N?" is a decision.
-      const isMerge = x.pr && new RegExp(`^(merge|approve(\\s+and\\s+merge)?)\\s+(pr\\s+)?#${x.pr}\\b`, "i").test(text);
+      const isMerge = asksMerge(x, text);
       // Only a merge item is done when its PR merges; another item may just mention the PR.
       if (isMerge && v && (v.state === "merged" || v.state === "closed")) continue;
       if (isMerge) {
@@ -80,7 +85,7 @@ export function collect({ runs = [], forYou = {}, review = {}, verdicts = {}, pr
         continue;
       }
       const [pr, ...above] = left;
-      if (seenPr.has(pr)) continue;
+      if (seenPr.has(pr) || toMerge.has(pr)) continue;
       seenPr.add(pr);
       place(prRow(base, { ...x, pr, above, ask: above.length || x.prs?.length > 1 ? aboutPr(x.ask, pr) : x.ask }, verdictOf(r.run, pr), false, me));
     }
