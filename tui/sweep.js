@@ -14,6 +14,7 @@
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { loadRuns } from "./lib/workflow.js";
+import { workOnly } from "./lib/workonly.js";
 import { listAgents } from "./agents.js";
 import { stateHome, exec } from "./lib/host.js";
 
@@ -32,7 +33,7 @@ const before = (() => { try { return JSON.parse(readFileSync(memo, "utf8")); } c
 const ago = (ms) => (ms < 3600_000 ? `${Math.round(ms / 60000)}m` : `${Math.round(ms / 3600_000)}h`);
 
 const HEAD = /\*\*Rex session:\*\*\s*(\S+)\s*\((session:[^)]+)\)[^\n]*?lead (block:[\w-]+)/;
-const all = await loadRuns(), runs = all.filter((r) => !r.closed);
+const all = await workOnly(await loadRuns()), runs = all.filter((r) => !r.closed);
 const agents = await listAgents();
 const now = Date.now(), seen = {}, found = [];
 const live = new Set((JSON.parse((await exec("rex", ["ls", "--json"])).stdout || "{}").sessions ?? []).map((x) => x.session_id));

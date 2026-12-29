@@ -22,7 +22,7 @@ import { stateHome, exec } from "./lib/host.js";
 import { collect, number, fresh, markdown, links, linked, answered, chase, untracked, clip, paused, pausedText, group, seenKeys, HOLD_MS } from "./pad-model.js";
 import { homedir } from "node:os";
 
-import { settingsOrg } from "./lib/workstreams.js";
+import { readOrg, originOf, workOnly } from "./lib/workonly.js";
 import { prStats } from "./lib/prstats.js";
 import { repoOfPr, reposNamed } from "./lib/prrepo.js";
 import { listAgents } from "./agents.js";
@@ -132,10 +132,9 @@ const recentMiss = (k) => Date.now() - (missed[k] ?? 0) < MISS_MS;
 async function remoteOf(dir) {
   if (dir in remotes) return remotes[dir];
   if (recentMiss(dir)) return null;
-  const r = await exec("git", ["-C", dir, "remote", "get-url", "origin"]);
-  const m = r.code === 0 && /github\.com[:/]([^/\s]+\/[^/\s]+?)(?:\.git)?\s*$/.exec(r.stdout);
-  if (!m) { missed[dir] = Date.now(); return null; }
-  return (remotes[dir] = m[1]);
+  const repo = await originOf(dir);
+  if (!repo) { missed[dir] = Date.now(); return null; }
+  return (remotes[dir] = repo);
 }
 async function repoOf(text, run) {
   if (run in repos) return repos[run];
@@ -198,7 +197,7 @@ reportErrors((key, e) => {
 let myLogin = null;
 async function look() {
   if (!myLogin) myLogin = await me().catch(() => null);
-  const all = await listRuns();
+  const all = await workOnly(await listRuns(), readOrg(), remoteOf);
   const punted = loadPunted(all);
   const now = Date.now() / 1000;
   const open = all.filter((r) => r.text && !/^\*\*Closed:\*\*/m.test(r.text) && !punted.has(r.run) && now - r.mtime < RECENT_S);
@@ -305,9 +304,6 @@ async function look() {
 // is { "tickets": { "url": "https://tracker/issue/{id}", "teams": ["ABC"] } }.
 function readLinks() {
   try { return JSON.parse(readFileSync(join(homedir(), ".config/rex-config/links.json"), "utf8")).tickets ?? null; } catch { return null; }
-}
-function readOrg() {
-  try { return settingsOrg(readFileSync(join(homedir(), ".config/rex-config/settings.json"), "utf8")); } catch { return null; }
 }
 const osc8 = (k, url) => `\x1b]8;;${url}\x1b\\${k}\x1b]8;;\x1b\\`;
 

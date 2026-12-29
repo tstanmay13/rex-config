@@ -63,7 +63,7 @@ Then set the repository new runs start in, in `~/.config/rex-config/settings.jso
 { "repo": "/path/to/your/repo", "org": "your-github-org" }
 ```
 
-`org` is the GitHub org whose PRs of yours the pad lists and counts. Without it, the pad uses the org most open runs are in.
+`org` is the GitHub org whose PRs of yours the pad lists and counts. Runs whose repos are all outside it, such as a personal site, stay off the pad and the sweep. Without it, the pad shows every run and uses the org most open runs are in.
 
 Build home once with the folder daily should start in. After that, **Cmd-Shift-H** goes there:
 
