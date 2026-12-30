@@ -84,7 +84,7 @@ Start a first job by telling daily what you want, or with `ws new export-button 
 Cmd-Shift-H opens one tab: daily on the left, the pad on the right, and scratch under the pad.
 
 - **Daily** (`skills/daily/SKILL.md`) is the one conversation you type in. Start a fresh one each morning.
-- **The pad** (`tui/pad.js`) also writes `pad.md` and `pad.json` to `~/.local/state/rex-config/`, which is what daily reads. When something new needs you it reports `blocked` to Rex, so the alert comes from Rex. Press `v` on an item to read its full write-up.
+- **The pad** (`tui/pad.js`) also writes `pad.md` and `pad.json` to `~/.local/state/rex-config/`, which is what daily reads. When something new needs you it reports `blocked` to Rex, so the alert comes from Rex. Press `v` on an item to read its full write-up, or `m` to open its report (or its run's `state.md`) in [mddog](https://mddog.dev), which needs `brew install mddog`; `q` closes it.
 - **Scratch** is a plain Claude Code session for side questions, so they stay out of daily's context.
 
 Each run has its own session in Rex's sidebar, with its lead and workers in one tab.

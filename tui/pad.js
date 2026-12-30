@@ -28,6 +28,7 @@ import { repoOfPr, reposNamed } from "./lib/prrepo.js";
 import { listAgents } from "./agents.js";
 import { copyRich } from "./lib/clipboard.js";
 import { mdToHtml } from "./lib/mdhtml.js";
+import { fileToRead, openReader } from "./lib/reader.js";
 const POLL_MS = 5_000;
 const RECENT_S = 14 * 86400; // a run untouched this long is left off
 const P = (f) => join(stateHome(), f);
@@ -369,8 +370,8 @@ function renderDetail(x) {
   }
   if (x.detailRefs?.length) { out.push(""); for (const r of x.detailRefs) out.push(`${C.dim}report: ${osc8(r, `file://${r}`)}${C.off}`); }
   const body = out.slice(0, rows - 1);
-  if (out.length > body.length) body[body.length - 1] = `${C.dim}  … ${out.length - body.length + 1} more lines: see pad.json or the run's state.md${C.off}`;
-  process.stdout.write("\x1b[H" + body.map((l) => l + "\x1b[K").join("\r\n") + "\x1b[J" + `\x1b[${rows};1H${C.dim}v or esc back · c copy this detail · ⏎ open${C.off}\x1b[K`);
+  if (out.length > body.length) body[body.length - 1] = `${C.dim}  … ${out.length - body.length + 1} more lines: m opens the file${C.off}`;
+  process.stdout.write("\x1b[H" + body.map((l) => l + "\x1b[K").join("\r\n") + "\x1b[J" + `\x1b[${rows};1H${C.dim}v or esc back · m read file · c copy this detail · ⏎ open${C.off}\x1b[K`);
 }
 
 function render() {
@@ -448,7 +449,7 @@ function render() {
     push(`${C.dim}Paused by you${C.off}`);
     for (const p of ui.paused) wrap(pausedText(p), cols - 4).forEach((l, j) => push(`${C.dim} ${j ? "  " : "· "}${linked(l, p.links, osc8)}${C.off}`));
   }
-  const foot = `${C.dim}${ui.note || "⏎ open · v detail · c copy line · C copy pad · r refresh · answer in daily: \"2 yes\""}${C.off}`;
+  const foot = `${C.dim}${ui.note || "⏎ open · v detail · m read file · c copy line · C copy pad · r refresh · answer in daily: \"2 yes\""}${C.off}`;
   const stat = statsLine();
   // Scrolling: the wheel moves the view (ui.top); j/k move the selection and the view follows it.
   const avail = Math.max(3, rows - (stat ? 3 : 2));
@@ -604,6 +605,11 @@ process.stdin.on("data", (d) => {
   else if (k === "c" && ui.view && all[ui.sel]?.detail) { copyDetail(all[ui.sel]); return; }
   else if (k === "c" && all[ui.sel]) { copy([all[ui.sel]], "this line"); return; }
   else if (k === "C") { copy(wholePad(), "the pad"); return; }
+  else if (k === "m" && all[ui.sel]) {
+    const file = fileToRead(all[ui.sel]);
+    if (!file) ui.note = "no file for this one";
+    else openReader(file, process.env.REX_BLOCK).then((err) => { ui.note = err ?? ""; render(); });
+  }
   else if (k === "\r" && all[ui.sel]) { go(all[ui.sel]).then(render); }
   remember();
   render();
