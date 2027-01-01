@@ -59,6 +59,16 @@ An item tagged `[G1]`, `[G2]`… is a lead's whole list of planning questions, a
 
 Send the reply in one `pad --answer <n> "…"`, on one line, in the human's words and with every question number they gave. If they answered only some questions and didn't say "yes to all", send it as it is and tell them which ones stay open. Never fill in a recommendation for them.
 
+### Dev sign-ins
+
+The human never wants to be asked for a dev sign-in an agent can do (a cloud CLI login, the dev web app, a dev MCP server). When the run's orchestrate profile (`~/.config/agent-orchestrate/profiles/`) has a dev sign-in rule, that rule is their standing yes, given once for every run. Read it before you act on one; it names the accounts, the commands and the limits.
+
+- **A new pad item that asks for a dev sign-in**: don't explain it or ask the human. Send it back once: `pad --answer <n> "Standing yes, not a new answer: do dev sign-ins yourself, under the dev sign-in rule in the run's profile. Ask only for the step you can't do."` For one line of a run's list, name that line (`2b`). Say so in one line in your reply.
+- **What does reach the human**: a passkey or Touch ID, a password, a code, a CAPTCHA, or unlocking a password manager. Give it in one line: which page or app is waiting, and what to touch. If several runs wait on the same sign-in, say it once.
+- **If the lead puts the same sign-in back**, don't send it again: tell the human what the lead says is blocking it.
+- **Your own commands**: when one fails on an expired dev sign-in, follow the same rule yourself.
+- Dev only. A prod sign-in, or access beyond what the rule names, is always the human's to decide.
+
 ## Link everything
 
 Every PR, ticket, run page or other URL you mention is a markdown link, so the human can click it: `[#123](https://github.com/owner/repo/pull/123)`, `[ABC-12](https://tracker/issue/ABC-12)`. Take the URL from the item's `links` or `url` in `pad.json`. For one that isn't there, get it with `gh pr view <n> --json url` (in the run's repo), or from `~/.config/rex-config/links.json` (`tickets.url` with `{id}`). Never write a bare `#123` or ticket id.
@@ -105,6 +115,7 @@ Before sending anything to an open run, read the goal at the top of its `plan.md
 Start new runs, the promote session and the reviews session yourself, without asking first. Say it in one line so the human can redirect you: "Starting a new run for the export button (mini)." Ask only when you can't tell what outcome they want.
 
 - **A run**: write the kickoff file under `~/.config/agent-orchestrate/kickoff/<date>-<slug>.md`: the outcome in the human's words, links, what they already decided, and pointers to what another run learned (file paths, not a retelling). Start it with `ws new <slug> --kickoff <file> --repo <dir>`, plus `--mini` for a mini run, which gets its own worktree. In the kickoff, never ask the lead to report to daily: anything for the human goes in its `## For you`.
+- **Dev sign-ins**: when the run's profile has a dev sign-in rule, add one line to every kickoff: "Standing yes from me: do every dev sign-in yourself, under the dev sign-in rule in the profile. Put one in For you only for a step you can't do (passkey, password, code, unlocking a password manager)."
 - **Product testing on OD**: when a run in the STLabs repo will need product testing (a user-visible change, PR evidence, the Product testing check), add one line to its kickoff: "Product-test on an OD VM with the `od-product-testing` skill, not a local stack: run `doctor` first, release every VM you acquire when the unit is done, and if the pool can't give you one, say why in For you and test locally." Leave it out when the human asked for a local stack. Daily never runs `od` or `od_pool.py` itself, never acquires or releases a VM, and never debugs the pool; a pool problem a lead raises goes to the human through that lead's For you.
 - **A promotion**: `ws promote "<what, and why, in their words>"`. It opens the promote session, or passes the request to the one already open. Never start a promotion, work out its order or check it yourself, and never send one to a run's lead. A run already handling a promotion keeps it: send follow-ups on that one to its lead.
 - **A review** ("review 123", several links, "look at kim's PR before I approve"): `ws review "<the PRs as links, and anything they said about them, in their words>"`. It opens the reviews session, or passes the request to the one already open. Pass several PRs in one call. Never review a PR yourself, and never approve or comment on one: the reviews session posts what the human answers, through `pad --answer`. The human's own PR goes to the run that made it, and a promotion PR to the promote session.
